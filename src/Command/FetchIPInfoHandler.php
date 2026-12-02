@@ -12,6 +12,7 @@
 namespace FoF\GeoIP\Command;
 
 use FoF\GeoIP\Api\GeoIP;
+use FoF\GeoIP\Concerns\OfflineServiceInterface;
 use FoF\GeoIP\Model\IPInfo;
 use FoF\GeoIP\Repositories\GeoIPRepository;
 use GuzzleHttp\Exception\TransferException;
@@ -80,14 +81,14 @@ class FetchIPInfoHandler
                 // Without the address and timings, so repeats are recognised as the same error.
                 $response = GeoIP::setError($service, 'Could not reach the service');
             } catch (\Throwable $e) {
-                $this->cache->put($cooldownKey, true, self::FAILURE_COOLDOWN);
+                $this->coolDown($cooldownKey);
 
                 throw $e;
             }
 
             if (!$response || $response->fake) {
                 $this->log->error("Unable to fetch IP information for IP: {$command->ip}", $response ? $response->toJSON() : []);
-                $this->cache->put($cooldownKey, true, self::FAILURE_COOLDOWN);
+                $this->coolDown($cooldownKey);
             }
 
             if ($response && !$response->fake) {
@@ -103,5 +104,16 @@ class FetchIPInfoHandler
         }
 
         return $ipInfo;
+    }
+
+    /**
+     * Only for hosted providers, whose quota it spares. An offline database has
+     * none, and one replaced by a wider database should answer straight away.
+     */
+    protected function coolDown(string $key): void
+    {
+        if (!$this->geoip->getService() instanceof OfflineServiceInterface) {
+            $this->cache->put($key, true, self::FAILURE_COOLDOWN);
+        }
     }
 }

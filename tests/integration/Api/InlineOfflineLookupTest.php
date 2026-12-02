@@ -123,6 +123,30 @@ class InlineOfflineLookupTest extends TestCase
         );
     }
 
+    /**
+     * The cooldown spares a provider's quota; a local database has none, and a
+     * replaced database should answer straight away.
+     */
+    #[Test]
+    public function an_address_missing_from_the_database_is_found_once_a_database_covers_it(): void
+    {
+        $this->useOfflineDriver();
+        $repository = $this->app()->getContainer()->make(\FoF\GeoIP\Repositories\GeoIPRepository::class);
+
+        $this->assertNull($repository->lookupForAddress('1.1.1.1'));
+
+        (new MmdbBuilder('DBIP-Country-Lite'))
+            ->add('1.1.1.0', 24, ['country' => ['iso_code' => 'AU']])
+            ->write($this->dir.'/wider.mmdb');
+        GeoIP::configure('maxmind', ['country_path' => $this->dir.'/wider.mmdb']);
+
+        try {
+            $this->assertSame('AU', $repository->lookupForAddress('1.1.1.1')?->country_code);
+        } finally {
+            @unlink($this->dir.'/wider.mmdb');
+        }
+    }
+
     #[Test]
     public function an_offline_lookup_is_resolved_without_a_job(): void
     {

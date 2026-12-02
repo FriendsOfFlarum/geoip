@@ -122,6 +122,8 @@ class UnavailableServiceTest extends TestCase
 
         $this->assertEquals(200, $response->getStatusCode());
         $this->assertStringContainsString('fof-geoip.serviceUnavailable', (string) $response->getBody());
+        // The banner compares this with the selected service, since saving does not refresh it.
+        $this->assertStringContainsString('"fof-geoip.checkedService":"maxmind"', (string) $response->getBody());
     }
 
     /**
