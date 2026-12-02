@@ -44,10 +44,9 @@ return [
             // that would be ignored.
             $document->payload['fof-geoip.forcedService'] = GeoIP::$forced;
 
-            // The settings the active service declares. Rendering from this
-            // means a service is configurable by adding one PHP class, with no
-            // frontend change and no list to keep in sync.
-            $document->payload['fof-geoip.serviceSettings'] = $geoip->serviceSettings();
+            // Rendering from what services declare means a service is
+            // configurable by adding one PHP class, with no list to keep in sync.
+            $document->payload['fof-geoip.serviceSettings'] = $geoip->allServiceSettings();
 
             // Per-database diagnostics: type, build date and any error, read
             // from the files themselves. This is what makes a wrong path or a

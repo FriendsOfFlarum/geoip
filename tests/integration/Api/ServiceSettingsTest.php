@@ -134,4 +134,67 @@ class ServiceSettingsTest extends TestCase
         $this->assertStringContainsString('fof-geoip.serviceSettings', $body);
         $this->assertStringContainsString('country_path', $body);
     }
+
+    #[Test]
+    public function the_admin_payload_carries_every_services_settings(): void
+    {
+        $this->setting('fof-geoip.service', 'ipapi');
+
+        $response = $this->send(
+            $this->request('GET', '/admin', ['authenticatedAs' => 1])
+        );
+
+        $this->assertEquals(200, $response->getStatusCode());
+
+        preg_match('/<script id="flarum-json-payload" type="application\/json">(.*?)<\/script>/s', (string) $response->getBody(), $matches);
+        $payload = json_decode(html_entity_decode($matches[1] ?? ''), true);
+        $declared = $payload['fof-geoip.serviceSettings'] ?? null;
+
+        $this->assertIsArray($declared);
+        $this->assertEqualsCanonicalizing(array_keys(GeoIP::$services), array_keys($declared));
+        $this->assertSame([], $declared['ipapi']);
+        $this->assertArrayHasKey('fof-geoip.services.ipinfo-lite.access_key', $declared['ipinfo-lite']);
+        $this->assertArrayHasKey('fof-geoip.services.maxmind.country_path', $declared['maxmind']);
+    }
+
+    #[Test]
+    public function a_path_pinned_in_code_is_marked_for_an_inactive_service_too(): void
+    {
+        GeoIP::configure('maxmind', ['country' => '/srv/GeoLite2-Country.mmdb']);
+        $this->setting('fof-geoip.service', 'ipapi');
+
+        $all = $this->app()->getContainer()->make(GeoIP::class)->allServiceSettings();
+
+        $this->assertTrue($all['maxmind']['fof-geoip.services.maxmind.country_path']['pinned'] ?? false);
+        $this->assertArrayNotHasKey('pinned', $all['maxmind']['fof-geoip.services.maxmind.city_path']);
+    }
+
+    #[Test]
+    public function a_service_that_cannot_be_built_does_not_break_the_others(): void
+    {
+        GeoIP::$services['broken'] = \stdClass::class;
+
+        try {
+            $all = $this->app()->getContainer()->make(GeoIP::class)->allServiceSettings();
+        } finally {
+            unset(GeoIP::$services['broken']);
+        }
+
+        $this->assertSame([], $all['broken']);
+        $this->assertArrayHasKey('fof-geoip.services.ipinfo-lite.access_key', $all['ipinfo-lite']);
+    }
+
+    #[Test]
+    public function only_a_forced_services_settings_are_sent(): void
+    {
+        GeoIP::force('ipdata');
+
+        try {
+            $all = $this->app()->getContainer()->make(GeoIP::class)->allServiceSettings();
+        } finally {
+            GeoIP::$forced = null;
+        }
+
+        $this->assertSame(['ipdata'], array_keys($all));
+    }
 }

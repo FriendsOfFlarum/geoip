@@ -109,14 +109,25 @@ class GeoIP
 
         $this->resolvedKey = $key;
 
+        return $this->resolved = $this->makeService($serviceName);
+    }
+
+    private function makeService(string $serviceName): ?ServiceInterface
+    {
+        $service = self::$services[$serviceName] ?? null;
+
+        if (!$service) {
+            return null;
+        }
+
         // The offline driver is constructed with its database paths rather
         // than reading them itself, so the extender can supply them in code
         // and settings act as the fallback.
         if (is_a($service, Services\MaxMindDb::class, true)) {
-            return $this->resolved = new Services\MaxMindDb($this->databasePaths($serviceName), resolve(LoggerInterface::class));
+            return new Services\MaxMindDb($this->databasePaths($serviceName), resolve(LoggerInterface::class));
         }
 
-        return $this->resolved = resolve($service);
+        return resolve($service);
     }
 
     public function getServiceName(): ?string
@@ -125,13 +136,42 @@ class GeoIP
     }
 
     /**
-     * The settings the active service declares, for the admin page.
+     * Keyed by service, so the admin page can show the fields of a service
+     * that is selected but not yet saved.
+     *
+     * @return array<string, array<string, array<string, mixed>>>
+     */
+    public function allServiceSettings(): array
+    {
+        $names = self::$forced !== null ? [self::$forced] : array_keys(self::$services);
+        $all = [];
+
+        foreach ($names as $serviceName) {
+            // Services other extensions register are built here even when
+            // not in use; one that cannot be must not take the admin page down.
+            try {
+                $all[$serviceName] = $this->serviceSettings($serviceName);
+            } catch (\Throwable $e) {
+                resolve(LoggerInterface::class)->error("[fof/geoip] Could not read the settings of the $serviceName service: {$e->getMessage()}");
+                $all[$serviceName] = [];
+            }
+        }
+
+        return $all;
+    }
+
+    /**
+     * The settings a service declares, the active one by default.
      *
      * @return array<string, array<string, mixed>>
      */
-    public function serviceSettings(): array
+    public function serviceSettings(?string $serviceName = null): array
     {
-        $service = $this->getService();
+        $serviceName ??= $this->getServiceName();
+
+        $service = $serviceName === null ? null : (
+            $serviceName === $this->getServiceName() ? $this->getService() : $this->makeService($serviceName)
+        );
 
         if ($service === null) {
             return [];
@@ -141,7 +181,7 @@ class GeoIP
 
         // Paths pinned by an extender are shown as read-only: editing them
         // would have no effect, since code takes precedence over settings.
-        $pinned = array_keys(array_filter(self::$configured[$this->getServiceName()] ?? []));
+        $pinned = array_keys(array_filter(self::$configured[$serviceName] ?? []));
 
         foreach ($settings as $key => $definition) {
             foreach ($pinned as $kind) {
