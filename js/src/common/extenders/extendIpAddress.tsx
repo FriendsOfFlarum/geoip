@@ -7,6 +7,7 @@ import Button from 'flarum/common/components/Button';
 import { handleCopyIP } from '../helpers/ClipboardHelper';
 import type Mithril from 'mithril';
 import ItemList from 'flarum/common/utils/ItemList';
+import type RequestError from 'flarum/common/utils/RequestError';
 
 /**
  * IP info lookups, keyed by IP address, holding the in-flight promise and
@@ -41,9 +42,8 @@ const FAILED_LOOKUP_TTL = 60 * 1000;
  * so the match is made on the `ip` attribute instead.
  *
  * That attribute is only serialized for actors holding
- * `discussion.viewIpsPosts`. For everyone else this simply finds nothing and
- * the usual lazy lookup takes over — those actors see only a flag, for which
- * one small request per address is acceptable.
+ * `discussion.viewIpsPosts`. For everyone else this finds nothing and the lazy
+ * lookup takes over.
  */
 function findInStore(ip: string): IPInfo | undefined {
   if (!ip) return undefined;
@@ -153,12 +153,23 @@ export default function extendIpAddress() {
       if (!lookup) {
         const entry: { promise: Promise<IPInfo | null>; record?: IPInfo | null } = {
           promise: app.store
-            .find<IPInfo>('ip_info', encodeURIComponent(ip))
+            // A refusal is a settled answer rather than an error to alert about.
+            .find<IPInfo>(
+              'ip_info',
+              encodeURIComponent(ip),
+              {},
+              { errorHandler: (error: RequestError) => (error.status === 403 ? undefined : false) }
+            )
             .then((record) => {
               entry.record = record;
               return record;
             })
             .catch((error) => {
+              if (error?.status === 403) {
+                entry.record = null;
+                return null;
+              }
+
               console.error('Failed to load IP info:', error);
 
               // Drop the entry after a delay so a transient failure (a 429 from

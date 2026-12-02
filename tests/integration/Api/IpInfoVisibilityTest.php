@@ -392,14 +392,8 @@ class IpInfoVisibilityTest extends TestCase
             $this->request('GET', '/api/ip_info/'.urlencode('1.2.3.4'), ['authenticatedAs' => 3])
         );
 
-        $this->assertEquals(200, $response->getStatusCode());
-        $body = json_decode($response->getBody(), true);
-
-        $this->assertArrayNotHasKey('ip', $body['data']['attributes'], 'canSeeCountry user must not see ip via direct endpoint');
-
-        foreach (self::SENSITIVE_FIELDS as $field) {
-            $this->assertArrayNotHasKey($field, $body['data']['attributes'], "Field '{$field}' must not be visible via direct endpoint to canSeeCountry users");
-        }
+        $this->assertEquals(403, $response->getStatusCode());
+        $this->assertArrayNotHasKey('data', json_decode($response->getBody(), true) ?? []);
     }
 
     #[Test]
@@ -409,12 +403,7 @@ class IpInfoVisibilityTest extends TestCase
             $this->request('GET', '/api/ip_info/'.urlencode('1.2.3.4'), ['authenticatedAs' => 2])
         );
 
-        // ScopeIPInfoVisibility allows authenticated users to query, but fields are gated
-        $this->assertEquals(200, $response->getStatusCode());
-        $body = json_decode($response->getBody(), true);
-
-        foreach (self::SENSITIVE_FIELDS as $field) {
-            $this->assertArrayNotHasKey($field, $body['data']['attributes'], "Field '{$field}' must not be visible via direct endpoint to regular users");
-        }
+        $this->assertEquals(403, $response->getStatusCode());
+        $this->assertArrayNotHasKey('data', json_decode($response->getBody(), true) ?? []);
     }
 }

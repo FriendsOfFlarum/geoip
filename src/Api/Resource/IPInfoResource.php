@@ -16,7 +16,12 @@ use Flarum\Api\Endpoint;
 use Flarum\Api\Resource;
 use Flarum\Api\Schema;
 use Flarum\Api\Sort\SortColumn;
+use Flarum\Audit\AuditLog;
+use Flarum\Extension\ExtensionManager;
+use Flarum\Http\AccessToken;
+use Flarum\Settings\SettingsRepositoryInterface;
 use Flarum\User\Exception\PermissionDeniedException;
+use Flarum\User\User;
 use FoF\GeoIP\Command\FetchIPInfo;
 use FoF\GeoIP\Model\IPInfo;
 use Illuminate\Contracts\Bus\Dispatcher;
@@ -28,8 +33,11 @@ use Tobyz\JsonApiServer\Context as OriginalContext;
  */
 class IPInfoResource extends Resource\AbstractDatabaseResource
 {
-    public function __construct(protected Dispatcher $bus)
-    {
+    public function __construct(
+        protected Dispatcher $bus,
+        protected ExtensionManager $extensions,
+        protected SettingsRepositoryInterface $settings
+    ) {
     }
 
     public function type(): string
@@ -69,6 +77,10 @@ class IPInfoResource extends Resource\AbstractDatabaseResource
             return null;
         }
 
+        if (!$this->isShownAddress($actor, $ip)) {
+            throw new PermissionDeniedException();
+        }
+
         // Try to find existing record first
         $ipInfo = IPInfo::query()->where('address', $ip)->first();
 
@@ -78,6 +90,41 @@ class IPInfoResource extends Resource\AbstractDatabaseResource
 
         // If not found, fetch from external service
         return $this->bus->dispatch(new FetchIPInfo($ip, $actor));
+    }
+
+    /**
+     * A lookup spends the forum's quota with the provider, so it is open only
+     * to IP viewers and to those shown this particular address.
+     */
+    protected function isShownAddress(User $actor, string $ip): bool
+    {
+        return $actor->hasPermissionLike('discussion.viewIpsPosts')
+            // Group permissions outlive a disabled extension.
+            || ($this->extensions->isEnabled('flarum-messages') && $actor->can('dialog.viewIps'))
+            || AccessToken::query()
+                ->whereVisibleTo($actor)
+                ->where('last_ip_address', $ip)
+                ->exists()
+            || $this->isShownInAuditLog($actor, $ip);
+    }
+
+    /**
+     * Mirrors AuditLogResource::ipAddress(), which decides who sees the address on a log entry.
+     */
+    protected function isShownInAuditLog(User $actor, string $ip): bool
+    {
+        if (!$this->extensions->isEnabled('flarum-audit')) {
+            return false;
+        }
+
+        if (!$actor->hasPermission('flarum-audit.view') && !$this->settings->get('flarum-audit.limitedIpAddress')) {
+            return false;
+        }
+
+        return AuditLog::query()
+            ->whereVisibleTo($actor)
+            ->where('ip_address', $ip)
+            ->exists();
     }
 
     public function endpoints(): array
