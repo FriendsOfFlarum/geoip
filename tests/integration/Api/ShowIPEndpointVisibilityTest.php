@@ -149,13 +149,10 @@ class ShowIPEndpointVisibilityTest extends TestCase
     #[Test]
     public function id_is_hashed_so_the_address_is_not_exposed_through_it()
     {
-        // The frontend cannot key its cache on this id without hashing, which
-        // is why the lookup cache in extendIpAddress is keyed by address
-        // instead. Guard the hashing so that reasoning stays valid.
         [$status, $body] = $this->showIpInfo(3);
 
         $this->assertEquals(200, $status);
-        $this->assertEquals(hash('sha256', self::IP), $body['data']['id']);
+        $this->assertNotEquals(hash('sha256', self::IP), $body['data']['id']);
         $this->assertStringNotContainsString(self::IP, $body['data']['id']);
     }
 }

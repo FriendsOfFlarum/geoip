@@ -14,9 +14,11 @@ namespace FoF\GeoIP\Tests\integration\Api;
 use Carbon\Carbon;
 use Flarum\Discussion\Discussion;
 use Flarum\Post\Post;
+use Flarum\Settings\SettingsRepositoryInterface;
 use Flarum\Testing\integration\RetrievesAuthorizedUsers;
 use Flarum\Testing\integration\TestCase;
 use Flarum\User\User;
+use FoF\GeoIP\Api\Resource\IPInfoResource;
 use FoF\GeoIP\Model\IPInfo;
 use PHPUnit\Framework\Attributes\Test;
 
@@ -232,6 +234,83 @@ class IpInfoVisibilityTest extends TestCase
         foreach (self::SENSITIVE_FIELDS as $field) {
             $this->assertArrayNotHasKey($field, $ipInfo['attributes'], "Field '{$field}' must not be visible to guests");
         }
+    }
+
+    #[Test]
+    public function the_id_a_guest_receives_does_not_give_the_address_away()
+    {
+        $this->setting('fof-geoip.showFlag', true);
+
+        $ipInfo = $this->extractIpInfo($this->getPostWithIpInfo(2, null));
+        $again = $this->extractIpInfo($this->getPostWithIpInfo(2, null));
+
+        $this->assertNotNull($ipInfo);
+        // Every IPv4 address can be hashed offline, so an unkeyed digest of
+        // the address is as good as the address itself.
+        $this->assertNotSame(hash('sha256', '5.6.7.8'), $ipInfo['id']);
+        $this->assertStringNotContainsString('5.6.7.8', $ipInfo['id']);
+        $this->assertSame($ipInfo['id'], $again['id'], 'The id must be stable for the store to key records by it');
+    }
+
+    #[Test]
+    public function the_id_is_keyed_with_the_forums_own_key()
+    {
+        $this->setting('fof-geoip.showFlag', true);
+        $this->setting(IPInfoResource::ID_KEY_SETTING, 'forum-key');
+
+        $ipInfo = $this->extractIpInfo($this->getPostWithIpInfo(2, null));
+
+        $this->assertSame(hash_hmac('sha256', '5.6.7.8', 'forum-key'), $ipInfo['id']);
+    }
+
+    #[Test]
+    public function a_key_another_process_stored_is_used_rather_than_replaced()
+    {
+        $this->setting('fof-geoip.showFlag', true);
+        $this->setting(IPInfoResource::ID_KEY_SETTING, '');
+        $this->app()->getContainer()->make(SettingsRepositoryInterface::class)->get(IPInfoResource::ID_KEY_SETTING);
+        $this->database()->table('settings')->where('key', IPInfoResource::ID_KEY_SETTING)->update(['value' => 'other-process-key']);
+
+        $ipInfo = $this->extractIpInfo($this->getPostWithIpInfo(2, null));
+
+        $this->assertSame(hash_hmac('sha256', '5.6.7.8', 'other-process-key'), $ipInfo['id']);
+        $this->assertSame('other-process-key', $this->database()->table('settings')->where('key', IPInfoResource::ID_KEY_SETTING)->value('value'));
+    }
+
+    #[Test]
+    public function a_missing_key_is_created_and_stored()
+    {
+        $this->setting('fof-geoip.showFlag', true);
+        $this->setting(IPInfoResource::ID_KEY_SETTING, '');
+
+        $ipInfo = $this->extractIpInfo($this->getPostWithIpInfo(2, null));
+        $stored = $this->database()->table('settings')->where('key', IPInfoResource::ID_KEY_SETTING)->value('value');
+
+        $this->assertNotEmpty($stored);
+        $this->assertSame(hash_hmac('sha256', '5.6.7.8', $stored), $ipInfo['id']);
+    }
+
+    #[Test]
+    public function the_migration_keeps_a_key_that_is_already_stored()
+    {
+        $this->setting(IPInfoResource::ID_KEY_SETTING, 'key-in-use');
+        $this->app();
+
+        $migration = require __DIR__.'/../../../migrations/2026_12_02_000000_add_ip_info_id_key.php';
+        $migration['up']($this->database()->getSchemaBuilder());
+
+        $this->assertSame('key-in-use', $this->database()->table('settings')->where('key', IPInfoResource::ID_KEY_SETTING)->value('value'));
+    }
+
+    #[Test]
+    public function the_admin_payload_does_not_carry_the_id_key()
+    {
+        $this->setting(IPInfoResource::ID_KEY_SETTING, 'admin-payload-key');
+
+        $response = $this->send($this->request('GET', '/admin', ['authenticatedAs' => 1]));
+
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertStringNotContainsString('admin-payload-key', (string) $response->getBody());
     }
 
     #[Test]

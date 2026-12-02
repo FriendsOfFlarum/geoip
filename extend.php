@@ -18,6 +18,7 @@ use Flarum\Api\Schema;
 use Flarum\Extend;
 use Flarum\Frontend\Document;
 use Flarum\Post\Post;
+use Flarum\Settings\Event\Deserializing;
 use Flarum\Settings\Event\Saving;
 use Flarum\Settings\SettingsRepositoryInterface;
 use FoF\GeoIP\Api\GeoIP;
@@ -77,6 +78,7 @@ return [
 
     (new Extend\Event())
         ->listen(Saving::class, Listeners\RemoveErrorsOnSettingsUpdate::class)
+        ->listen(Deserializing::class, Listeners\RemoveIdKeyFromAdminPayload::class)
         ->subscribe(Listeners\RetrieveIP::class),
 
     (new Extend\ApiResource(Resource\PostResource::class))

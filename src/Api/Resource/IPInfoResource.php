@@ -25,6 +25,7 @@ use Flarum\User\User;
 use FoF\GeoIP\Command\FetchIPInfo;
 use FoF\GeoIP\Model\IPInfo;
 use Illuminate\Contracts\Bus\Dispatcher;
+use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Tobyz\JsonApiServer\Context as OriginalContext;
 
@@ -33,10 +34,15 @@ use Tobyz\JsonApiServer\Context as OriginalContext;
  */
 class IPInfoResource extends Resource\AbstractDatabaseResource
 {
+    public const ID_KEY_SETTING = 'fof-geoip.ip_info_id_key';
+
+    protected ?string $idKey = null;
+
     public function __construct(
         protected Dispatcher $bus,
         protected ExtensionManager $extensions,
-        protected SettingsRepositoryInterface $settings
+        protected SettingsRepositoryInterface $settings,
+        protected ConnectionInterface $db
     ) {
     }
 
@@ -53,7 +59,33 @@ class IPInfoResource extends Resource\AbstractDatabaseResource
     public function getId(object $model, OriginalContext $context): string
     {
         /** @var IPInfo $model */
-        return hash('sha256', (string) $model->address);
+        return hash_hmac('sha256', (string) $model->address, $this->idKey());
+    }
+
+    /**
+     * Keyed because there are few enough IPv4 addresses to hash every one of
+     * them, so an unkeyed digest of the address would give it away to anyone
+     * shown only the country.
+     */
+    protected function idKey(): string
+    {
+        if ($this->idKey !== null) {
+            return $this->idKey;
+        }
+
+        $key = $this->settings->get(self::ID_KEY_SETTING);
+
+        if (!$key) {
+            // A long-running process may have cached the settings before the migration stored the key.
+            $key = $this->db->table('settings')->where('key', self::ID_KEY_SETTING)->value('value');
+        }
+
+        if (!$key) {
+            $key = bin2hex(random_bytes(32));
+            $this->settings->set(self::ID_KEY_SETTING, $key);
+        }
+
+        return $this->idKey = $key;
     }
 
     public function scope(Builder $query, OriginalContext $context): void
