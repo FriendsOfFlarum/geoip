@@ -13,10 +13,12 @@ namespace FoF\GeoIP\Api;
 
 use Carbon\Carbon;
 use Flarum\Settings\SettingsRepositoryInterface;
+use FoF\GeoIP\Command\FetchIPInfoHandler;
 use FoF\GeoIP\Concerns\OfflineServiceInterface;
 use FoF\GeoIP\Concerns\ServiceInterface;
 use FoF\GeoIP\Model\IPInfo;
 use FoF\GeoIP\Traits\HandlesGeoIPErrors;
+use Illuminate\Contracts\Cache\Repository as Cache;
 use Psr\Log\LoggerInterface;
 
 class GeoIP
@@ -109,14 +111,25 @@ class GeoIP
 
         $this->resolvedKey = $key;
 
+        return $this->resolved = $this->makeService($serviceName);
+    }
+
+    private function makeService(string $serviceName): ?ServiceInterface
+    {
+        $service = self::$services[$serviceName] ?? null;
+
+        if (!$service) {
+            return null;
+        }
+
         // The offline driver is constructed with its database paths rather
         // than reading them itself, so the extender can supply them in code
         // and settings act as the fallback.
         if (is_a($service, Services\MaxMindDb::class, true)) {
-            return $this->resolved = new Services\MaxMindDb($this->databasePaths($serviceName), resolve(LoggerInterface::class));
+            return new Services\MaxMindDb($this->databasePaths($serviceName), resolve(LoggerInterface::class));
         }
 
-        return $this->resolved = resolve($service);
+        return resolve($service);
     }
 
     public function getServiceName(): ?string
@@ -125,13 +138,42 @@ class GeoIP
     }
 
     /**
-     * The settings the active service declares, for the admin page.
+     * Keyed by service, so the admin page can show the fields of a service
+     * that is selected but not yet saved.
+     *
+     * @return array<string, array<string, array<string, mixed>>>
+     */
+    public function allServiceSettings(): array
+    {
+        $names = self::$forced !== null ? [self::$forced] : array_keys(self::$services);
+        $all = [];
+
+        foreach ($names as $serviceName) {
+            // Services other extensions register are built here even when
+            // not in use; one that cannot be must not take the admin page down.
+            try {
+                $all[$serviceName] = $this->serviceSettings($serviceName);
+            } catch (\Throwable $e) {
+                resolve(LoggerInterface::class)->error("[fof/geoip] Could not read the settings of the $serviceName service: {$e->getMessage()}");
+                $all[$serviceName] = [];
+            }
+        }
+
+        return $all;
+    }
+
+    /**
+     * The settings a service declares, the active one by default.
      *
      * @return array<string, array<string, mixed>>
      */
-    public function serviceSettings(): array
+    public function serviceSettings(?string $serviceName = null): array
     {
-        $service = $this->getService();
+        $serviceName ??= $this->getServiceName();
+
+        $service = $serviceName === null ? null : (
+            $serviceName === $this->getServiceName() ? $this->getService() : $this->makeService($serviceName)
+        );
 
         if ($service === null) {
             return [];
@@ -141,7 +183,7 @@ class GeoIP
 
         // Paths pinned by an extender are shown as read-only: editing them
         // would have no effect, since code takes precedence over settings.
-        $pinned = array_keys(array_filter(self::$configured[$this->getServiceName()] ?? []));
+        $pinned = array_keys(array_filter(self::$configured[$serviceName] ?? []));
 
         foreach ($settings as $key => $definition) {
             foreach ($pinned as $kind) {
@@ -284,14 +326,57 @@ class GeoIP
         return null;
     }
 
-    public static function setError(string $service, string $error): ServiceResponse
+    public static function setError(string $service, mixed $error): ServiceResponse
     {
+        // Providers sometimes send a structured message.
+        $error = is_string($error) && $error !== '' ? $error : (string) json_encode($error);
+
         $settings = resolve('flarum.settings');
 
-        $settings->set("fof-geoip.services.$service.last_error_time", time());
-        $settings->set("fof-geoip.services.$service.error", $error);
+        // Spares the settings table a write per failed lookup during an outage.
+        $recent = (int) $settings->get("fof-geoip.services.$service.last_error_time") > time() - 60;
+
+        if (!$recent || $settings->get("fof-geoip.services.$service.error") !== $error) {
+            $settings->set("fof-geoip.services.$service.last_error_time", time());
+            $settings->set("fof-geoip.services.$service.error", $error);
+        }
 
         return self::getFakeResponse($service, $error);
+    }
+
+    /**
+     * For failures that hold for every address alike (an unreachable provider,
+     * a rejected key, an exhausted quota), so lookups wait rather than retry
+     * each address. Kept in the cache, which every process shares.
+     */
+    public static function pause(string $service): void
+    {
+        resolve(Cache::class)->put("fof-geoip.paused.$service", true, FetchIPInfoHandler::FAILURE_COOLDOWN);
+    }
+
+    public static function isPaused(?string $service): bool
+    {
+        return $service !== null && resolve(Cache::class)->has("fof-geoip.paused.$service");
+    }
+
+    public static function resume(string $service): void
+    {
+        resolve(Cache::class)->forget("fof-geoip.paused.$service");
+    }
+
+    /**
+     * Called on every successful lookup; the settings are read from memory.
+     */
+    public static function clearError(string $service): void
+    {
+        self::resume($service);
+
+        $settings = resolve('flarum.settings');
+
+        if ($settings->get("fof-geoip.services.$service.error") !== null) {
+            $settings->delete("fof-geoip.services.$service.error");
+            $settings->delete("fof-geoip.services.$service.last_error_time");
+        }
     }
 
     protected static function getFakeResponse(string $service, string $error): ServiceResponse

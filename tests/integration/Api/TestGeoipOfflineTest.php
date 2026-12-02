@@ -18,13 +18,8 @@ use FoF\GeoIP\Tests\fixtures\MmdbBuilder;
 use PHPUnit\Framework\Attributes\Test;
 
 /**
- * The service tester against an offline driver.
- *
- * It was written for HTTP services and reflects into `buildUrl()` and the
- * Guzzle client to show the raw exchange. An offline driver has neither, so
- * that reflection threw and a perfectly successful lookup was reported as an
- * error. The tester must describe what an offline lookup actually did — which
- * databases answered — instead of inventing an HTTP request that never happened.
+ * The tester must describe what an offline lookup did — which databases
+ * answered — instead of inventing an HTTP request that never happened.
  */
 class TestGeoipOfflineTest extends TestCase
 {

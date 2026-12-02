@@ -11,7 +11,7 @@ import type Mithril from 'mithril';
 import { default as commonExtend } from '../common/extend';
 import GeoipTestComponent from './components/GeoipTestComponent';
 
-/** A setting declared by the active service in PHP. */
+/** A setting a service declares in PHP. */
 interface ServiceSetting {
   type?: 'text' | 'number' | 'boolean';
   label: string;
@@ -108,6 +108,10 @@ export default [
     .customSetting(function (this: AdminPage) {
       if (!app.data['fof-geoip.serviceUnavailable']) return null;
 
+      // Describes the service active when the page loaded, which saving does not update.
+      const selected = (app.data['fof-geoip.forcedService'] as string | null) || this.setting('fof-geoip.service')();
+      if (selected !== app.data['fof-geoip.checkedService']) return null;
+
       return (
         <Alert type="error" className="Form-group" dismissible={false}>
           {app.translator.trans('fof-geoip.admin.settings.service_unavailable')}
@@ -117,7 +121,7 @@ export default [
 
     // An error from the currently-selected service, surfaced above the settings.
     .customSetting(function (this: AdminPage) {
-      const service = this.setting('fof-geoip.service')();
+      const service = (app.data['fof-geoip.forcedService'] as string | null) || this.setting('fof-geoip.service')();
       const error = app.data.settings[`fof-geoip.services.${service}.error`] as string | undefined;
 
       if (!error) return null;
@@ -187,13 +191,15 @@ export default [
       });
     }, 70)
 
-    // Settings for the active service, rendered from what the service itself
+    // Settings for the selected service, rendered from what the service itself
     // declares in PHP (see ServiceInterface::settings()). Deliberately generic:
     // it knows nothing about which services exist or what fields they need, so
     // adding a service is a backend-only change and the frontend cannot drift
     // out of step with it.
     .customSetting(function (this: AdminPage) {
-      const declared = (app.data['fof-geoip.serviceSettings'] as Record<string, ServiceSetting>) ?? {};
+      const service = (app.data['fof-geoip.forcedService'] as string | null) || this.setting('fof-geoip.service')();
+      const declared = (app.data['fof-geoip.serviceSettings'] as Record<string, Record<string, ServiceSetting>>)?.[service] ?? {};
+      // Reported for the active service only.
       const status = (app.data['fof-geoip.databaseStatus'] as Record<string, DatabaseStatus>) ?? {};
 
       const entries = Object.entries(declared);

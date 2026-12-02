@@ -12,6 +12,7 @@
 namespace FoF\GeoIP\Tests\integration\Api;
 
 use Carbon\Carbon;
+use Flarum\Http\AccessToken;
 use Flarum\Testing\integration\RetrievesAuthorizedUsers;
 use Flarum\Testing\integration\TestCase;
 use Flarum\User\User;
@@ -61,6 +62,10 @@ class ShowIPEndpointVisibilityTest extends TestCase
                 ['user_id' => 3, 'group_id' => 10],
                 ['user_id' => 5, 'group_id' => 4],
             ],
+            // Lets the country viewer reach the endpoint for this address.
+            AccessToken::class => [
+                ['id' => 10, 'token' => 'countryviewertoken', 'user_id' => 3, 'last_activity_at' => Carbon::now(), 'type' => 'session', 'last_ip_address' => self::IP],
+            ],
             IPInfo::class => [
                 [
                     'address'       => self::IP,
@@ -102,23 +107,12 @@ class ShowIPEndpointVisibilityTest extends TestCase
     }
 
     #[Test]
-    public function user_without_can_see_country_gets_no_sensitive_fields()
+    public function user_not_shown_the_address_is_refused()
     {
         [$status, $body] = $this->showIpInfo(2);
 
-        // A plain authenticated user may reach the endpoint (ScopeIPInfoVisibility
-        // only excludes guests), but must not receive any gated field.
-        if ($status === 200) {
-            foreach (self::SENSITIVE_FIELDS as $field) {
-                $this->assertArrayNotHasKey(
-                    $field,
-                    $body['data']['attributes'],
-                    "Field `$field` leaked to a user without discussion.viewIpsPosts"
-                );
-            }
-        } else {
-            $this->assertArrayNotHasKey('data', $body ?? []);
-        }
+        $this->assertSame(403, $status);
+        $this->assertArrayNotHasKey('data', $body ?? []);
     }
 
     #[Test]
@@ -155,13 +149,10 @@ class ShowIPEndpointVisibilityTest extends TestCase
     #[Test]
     public function id_is_hashed_so_the_address_is_not_exposed_through_it()
     {
-        // The frontend cannot key its cache on this id without hashing, which
-        // is why the lookup cache in extendIpAddress is keyed by address
-        // instead. Guard the hashing so that reasoning stays valid.
         [$status, $body] = $this->showIpInfo(3);
 
         $this->assertEquals(200, $status);
-        $this->assertEquals(hash('sha256', self::IP), $body['data']['id']);
+        $this->assertNotEquals(hash('sha256', self::IP), $body['data']['id']);
         $this->assertStringNotContainsString(self::IP, $body['data']['id']);
     }
 }

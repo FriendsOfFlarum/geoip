@@ -7,17 +7,17 @@ import Button from 'flarum/common/components/Button';
 import { handleCopyIP } from '../helpers/ClipboardHelper';
 import type Mithril from 'mithril';
 import ItemList from 'flarum/common/utils/ItemList';
+import type RequestError from 'flarum/common/utils/RequestError';
 
 /**
  * IP info lookups, keyed by IP address, holding the in-flight promise and
  * (once resolved) the record itself.
  *
  * We cannot look these up in `app.store` by address: records are keyed there
- * by their resource id, which the backend returns as a SHA-256 hash of the
- * address, and the plaintext `ip` attribute is only serialized for actors with
+ * by their resource id, a keyed hash of the address the frontend cannot
+ * compute, and the plaintext `ip` attribute is only serialized for actors with
  * the `discussion.viewIpsPosts` permission. So `getBy('ip_info', 'ip', …)`
- * never matches for anyone else, and hashing the address here to use
- * `getById` would mean an async digest inside a synchronous `oninit`.
+ * never matches for anyone else.
  *
  * Entries are kept after resolution rather than dropped in `.finally()`, so a
  * repeatedly re-mounted IPAddress (the audit log's "Load more", the post
@@ -36,14 +36,12 @@ const FAILED_LOOKUP_TTL = 60 * 1000;
  * Find a record the page already loaded, without issuing a request.
  *
  * Records arrive in the `included` section of the posts response and are keyed
- * in the store by their resource id, which the backend returns as a SHA-256
- * hash of the address. Hashing here to look one up would need an async digest,
- * so the match is made on the `ip` attribute instead.
+ * in the store by their resource id, a keyed hash of the address the frontend
+ * cannot compute, so the match is made on the `ip` attribute instead.
  *
  * That attribute is only serialized for actors holding
- * `discussion.viewIpsPosts`. For everyone else this simply finds nothing and
- * the usual lazy lookup takes over — those actors see only a flag, for which
- * one small request per address is acceptable.
+ * `discussion.viewIpsPosts`. For everyone else this finds nothing and the lazy
+ * lookup takes over.
  */
 function findInStore(ip: string): IPInfo | undefined {
   if (!ip) return undefined;
@@ -153,12 +151,23 @@ export default function extendIpAddress() {
       if (!lookup) {
         const entry: { promise: Promise<IPInfo | null>; record?: IPInfo | null } = {
           promise: app.store
-            .find<IPInfo>('ip_info', encodeURIComponent(ip))
+            // A refusal is a settled answer rather than an error to alert about.
+            .find<IPInfo>(
+              'ip_info',
+              encodeURIComponent(ip),
+              {},
+              { errorHandler: (error: RequestError) => (error.status === 403 ? undefined : false) }
+            )
             .then((record) => {
               entry.record = record;
               return record;
             })
             .catch((error) => {
+              if (error?.status === 403) {
+                entry.record = null;
+                return null;
+              }
+
               console.error('Failed to load IP info:', error);
 
               // Drop the entry after a delay so a transient failure (a 429 from

@@ -68,8 +68,7 @@ class ShowIPEndpontTest extends TestCase
         $this->assertArrayHasKey('data', $body);
         $this->assertEquals('ip_info', $body['data']['type']);
 
-        // The ID is a hash of the decoded IP address (as stored in the model)
-        $this->assertEquals(hash('sha256', $ip), $body['data']['id']);
+        $this->assertStringNotContainsString($ip, $body['data']['id']);
         $this->assertEquals($ip, $body['data']['attributes']['ip']);
         $this->assertNotEmpty($body['data']['attributes']['countryCode']);
     }

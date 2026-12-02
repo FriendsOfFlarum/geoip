@@ -99,7 +99,7 @@ class IPApi extends BaseGeoService
     {
         $allowedFailures = ['reserved range', 'private range'];
 
-        return $body?->status === 'fail' && !in_array($body->message, $allowedFailures);
+        return ($body->status ?? null) === 'fail' && !in_array($body->message ?? null, $allowedFailures);
     }
 
     protected function handleError(ResponseInterface $response, object $body): ?ServiceResponse

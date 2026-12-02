@@ -18,6 +18,7 @@ use Flarum\Api\Schema;
 use Flarum\Extend;
 use Flarum\Frontend\Document;
 use Flarum\Post\Post;
+use Flarum\Settings\Event\Deserializing;
 use Flarum\Settings\Event\Saving;
 use Flarum\Settings\SettingsRepositoryInterface;
 use FoF\GeoIP\Api\GeoIP;
@@ -44,10 +45,9 @@ return [
             // that would be ignored.
             $document->payload['fof-geoip.forcedService'] = GeoIP::$forced;
 
-            // The settings the active service declares. Rendering from this
-            // means a service is configurable by adding one PHP class, with no
-            // frontend change and no list to keep in sync.
-            $document->payload['fof-geoip.serviceSettings'] = $geoip->serviceSettings();
+            // Rendering from what services declare means a service is
+            // configurable by adding one PHP class, with no list to keep in sync.
+            $document->payload['fof-geoip.serviceSettings'] = $geoip->allServiceSettings();
 
             // Per-database diagnostics: type, build date and any error, read
             // from the files themselves. This is what makes a wrong path or a
@@ -63,6 +63,7 @@ return [
             // working and posts simply never get flags, so the admin page says
             // so rather than leaving it to be discovered.
             $document->payload['fof-geoip.serviceUnavailable'] = !$geoip->isAvailable();
+            $document->payload['fof-geoip.checkedService'] = $geoip->getServiceName();
         }),
 
     (new Extend\Frontend('common'))
@@ -78,6 +79,7 @@ return [
 
     (new Extend\Event())
         ->listen(Saving::class, Listeners\RemoveErrorsOnSettingsUpdate::class)
+        ->listen(Deserializing::class, Listeners\RemoveIdKeyFromAdminPayload::class)
         ->subscribe(Listeners\RetrieveIP::class),
 
     (new Extend\ApiResource(Resource\PostResource::class))

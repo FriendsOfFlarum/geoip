@@ -13,11 +13,10 @@ namespace FoF\GeoIP\Api\Controller;
 
 use Carbon\Carbon;
 use Flarum\Http\RequestUtil;
-use Flarum\Settings\SettingsRepositoryInterface;
 use FoF\GeoIP\Api\GeoIP;
+use FoF\GeoIP\Api\Services\BaseGeoService;
 use Illuminate\Support\Arr;
 use Laminas\Diactoros\Response\JsonResponse;
-use Laminas\Diactoros\Uri;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
@@ -25,8 +24,7 @@ use Psr\Http\Server\RequestHandlerInterface;
 class TestGeoipController implements RequestHandlerInterface
 {
     public function __construct(
-        protected GeoIP $geoIP,
-        protected SettingsRepositoryInterface $settings
+        protected GeoIP $geoIP
     ) {
     }
 
@@ -64,27 +62,28 @@ class TestGeoipController implements RequestHandlerInterface
             ], 500);
         }
 
-        // An offline driver performs no HTTP request, so there is no raw
-        // exchange to report. Reflecting into buildUrl()/client here threw and
-        // the failure was surfaced as a service error, even when the lookup
-        // itself had succeeded.
+        // An offline driver performs no HTTP request, so it reports the
+        // databases it consulted instead.
         if ($service instanceof \FoF\GeoIP\Concerns\OfflineServiceInterface) {
             return $this->testOfflineService($service, $serviceName, $ip);
         }
 
         try {
             $startTime = microtime(true);
-
-            // Get the raw HTTP response directly from the service
-            $rawHttpResponse = $this->getRawServiceResponse($service, $ip);
-
-            // Also get the processed response
             $response = $service->get($ip);
             $endTime = microtime(true);
 
-            // Determine if this was actually successful
-            $isSuccess = $this->isResponseSuccessful($rawHttpResponse, $response);
-            $errorMessage = $this->getErrorMessage($rawHttpResponse, $response);
+            $rawHttpResponse = $service instanceof BaseGeoService ? ($service->lastExchange() ?? []) : [];
+
+            // The service itself decides which statuses carry a result, such as ipdata's 400 for a reserved address.
+            $isSuccess = $response !== null && ($service instanceof BaseGeoService ? !$response->fake : $this->isResponseSuccessful($rawHttpResponse, $response));
+            $errorMessage = $isSuccess ? null : $this->getErrorMessage($rawHttpResponse, $response);
+
+            if ($response === null && $errorMessage === null) {
+                $errorMessage = $service instanceof BaseGeoService && $rawHttpResponse === []
+                    ? 'No request was made: the service has no API key, or its rate limit is used up.'
+                    : 'The service returned no result. See the forum log for details.';
+            }
 
             return new JsonResponse([
                 'data' => [
@@ -97,7 +96,7 @@ class TestGeoipController implements RequestHandlerInterface
                         'response_time_ms'   => round(($endTime - $startTime) * 1000, 2),
                         'processed_response' => $response ? $response->toJSON() : null,
                         'service_response'   => $response ? $response->jsonSerialize() : null,
-                        'raw_http_response'  => $rawHttpResponse['body'] ?? $rawHttpResponse['error'] ?? null,
+                        'raw_http_response'  => $rawHttpResponse['body'] ?? null,
                         'response_headers'   => $rawHttpResponse['headers'] ?? [],
                         'http_status_code'   => $rawHttpResponse['status_code'] ?? null,
                         'request_url'        => $rawHttpResponse['url'] ?? null,
@@ -214,11 +213,6 @@ class TestGeoipController implements RequestHandlerInterface
             }
         }
 
-        // Check for error in raw response
-        if (isset($rawHttpResponse['error'])) {
-            return false;
-        }
-
         return true;
     }
 
@@ -246,11 +240,6 @@ class TestGeoipController implements RequestHandlerInterface
             }
         }
 
-        // Check for error in raw response
-        if (isset($rawHttpResponse['error'])) {
-            return $rawHttpResponse['error'];
-        }
-
         // Check HTTP status
         $httpStatus = $rawHttpResponse['status_code'] ?? null;
         if ($httpStatus && ($httpStatus < 200 || $httpStatus >= 300)) {
@@ -258,50 +247,5 @@ class TestGeoipController implements RequestHandlerInterface
         }
 
         return null;
-    }
-
-    private function getRawServiceResponse(\FoF\GeoIP\Concerns\ServiceInterface $service, string $ip): array
-    {
-        try {
-            $apiKey = $this->settings->get("fof-geoip.services.{$this->geoIP->getServiceName()}.access_key");
-
-            if (!empty($apiKey)) {
-                $apiKey = trim($apiKey);
-            }
-
-            // Use reflection to access protected methods and properties
-            $reflection = new \ReflectionClass($service);
-
-            // Get the buildUrl method
-            $buildUrlMethod = $reflection->getMethod('buildUrl');
-            $host = $reflection->getProperty('host')->getValue($service);
-            $url = $buildUrlMethod->invoke($service, $ip, $apiKey);
-
-            // Get the request options
-            $getRequestOptionsMethod = $reflection->getMethod('getRequestOptions');
-            $options = $getRequestOptionsMethod->invoke($service, $apiKey);
-
-            $uri = new Uri($host.$url);
-            $uri->withQuery(http_build_query($options['query'] ?? []));
-
-            // Get the HTTP client
-            $clientProperty = $reflection->getProperty('client');
-            $client = $clientProperty->getValue($service);
-
-            // Make the raw HTTP request
-            $httpResponse = $client->get($url, $options);
-
-            return [
-                'status_code'     => $httpResponse->getStatusCode(),
-                'headers'         => $httpResponse->getHeaders(),
-                'body'            => $httpResponse->getBody()->getContents(),
-                'url'             => $uri->__toString(),
-                'request_options' => $options,
-            ];
-        } catch (\Exception $e) {
-            return [
-                'error' => 'Failed to get raw response: '.$e->getMessage(),
-            ];
-        }
     }
 }

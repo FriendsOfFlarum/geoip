@@ -14,12 +14,15 @@ namespace FoF\GeoIP\Command;
 use FoF\GeoIP\Api\GeoIP;
 use FoF\GeoIP\Model\IPInfo;
 use FoF\GeoIP\Repositories\GeoIPRepository;
+use GuzzleHttp\Exception\TransferException;
+use Psr\Log\LoggerInterface;
 
 class FetchIPInfoBatchHandler
 {
     public function __construct(
         protected GeoIP $geoip,
-        protected GeoIPRepository $repository
+        protected GeoIPRepository $repository,
+        protected LoggerInterface $log
     ) {
     }
 
@@ -37,8 +40,17 @@ class FetchIPInfoBatchHandler
 
         $ipsToQuery = array_diff($command->ips, $ipInfos->pluck('address')->toArray());
 
-        if (count($ipsToQuery) > 0) {
-            $responses = $this->geoip->getBatch($ipsToQuery);
+        $service = (string) $this->geoip->getServiceName();
+
+        if (count($ipsToQuery) > 0 && ($command->refresh || !GeoIP::isPaused($service))) {
+            try {
+                $responses = $this->geoip->getBatch($ipsToQuery);
+            } catch (TransferException $e) {
+                $this->log->error('[fof/geoip] '.$e->getMessage());
+                GeoIP::pause($service);
+                GeoIP::setError($service, 'Could not reach the service');
+                $responses = [];
+            }
 
             foreach ($responses as $response) {
                 $ip = $response->getIP();

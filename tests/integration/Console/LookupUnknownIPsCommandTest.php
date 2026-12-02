@@ -21,8 +21,11 @@ use Flarum\Testing\integration\ConsoleTestCase;
 use Flarum\Testing\integration\RetrievesAuthorizedUsers;
 use Flarum\User\User;
 use FoF\GeoIP\Api\GeoIP;
+use FoF\GeoIP\Api\Services\IPInfoLite;
 use FoF\GeoIP\Model\IPInfo;
+use FoF\GeoIP\Tests\fixtures\FakeHttp;
 use FoF\GeoIP\Tests\fixtures\MmdbBuilder;
+use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\Attributes\Test;
 
 class LookupUnknownIPsCommandTest extends ConsoleTestCase
@@ -281,5 +284,26 @@ class LookupUnknownIPsCommandTest extends ConsoleTestCase
 
         $this->assertStringNotContainsString('no such table', strtolower($output));
         $this->assertStringNotContainsString('does not exist', strtolower($output));
+    }
+
+    #[Test]
+    public function a_service_failing_for_every_address_stops_the_run(): void
+    {
+        $this->setting('fof-geoip.service', 'ipinfo-lite');
+        $this->setting('fof-geoip.services.ipinfo-lite.access_key', 'test-access-key-123');
+
+        $container = $this->app()->getContainer();
+        $service = $container->make(IPInfoLite::class);
+        $fake = FakeHttp::attach($service, [
+            new Response(403, [], '{"error":{"message":"Unknown token"}}'),
+            new Response(403, [], '{"error":{"message":"Unknown token"}}'),
+        ]);
+        $container->instance(IPInfoLite::class, $service);
+
+        $output = $this->runCommand(['command' => 'fof:geoip:lookup', '--force' => true]);
+
+        $this->assertCount(1, $fake->history);
+        $this->assertStringContainsString('Stopped', $output);
+        $this->assertStringContainsString('Unknown token', $output);
     }
 }

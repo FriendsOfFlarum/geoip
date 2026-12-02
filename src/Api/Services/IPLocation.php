@@ -57,12 +57,15 @@ class IPLocation extends BaseGeoService
 
     protected function hasError(ResponseInterface $response, mixed $body): bool
     {
-        return $body?->response_code !== '200';
+        return ($body->response_code ?? null) !== '200';
     }
 
     protected function handleError(ResponseInterface $response, object $body): ?ServiceResponse
     {
-        return GeoIP::setError('iplocation', sprintf('%s %s', $body->response_code, $body->response_message));
+        $code = $body->response_code ?? null;
+        $message = $body->response_message ?? '';
+
+        return GeoIP::setError('iplocation', is_scalar($code) && is_scalar($message) ? trim("$code $message") : $body);
     }
 
     protected function parseResponse(object $body): ServiceResponse

@@ -13,6 +13,7 @@ namespace FoF\GeoIP\Listeners;
 
 use Flarum\Settings\Event\Saving;
 use Flarum\Settings\SettingsRepositoryInterface;
+use FoF\GeoIP\Api\GeoIP;
 use Illuminate\Support\Str;
 
 class RemoveErrorsOnSettingsUpdate
@@ -37,6 +38,7 @@ class RemoveErrorsOnSettingsUpdate
                 $service = $matches[1] ?? $value;
             }
 
+            GeoIP::resume($service);
             $this->settings->delete("fof-geoip.services.$service.error");
             $this->settings->delete("fof-geoip.services.$service.last_error_time");
         }
