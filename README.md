@@ -29,8 +29,9 @@ GeoIP supports multiple lookup services, each with different features, rate limi
 | 7x Geolocation | `ipsevenex` | ✅ | ✅ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
 | IPInfo Lite | `ipinfo-lite` | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ |
 | IP Location | `iplocation` | — | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| InternetData | `internetdata` | Optional | ✅ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ✅ | ❌ | ❌ |
 
-⚠️ Postal codes are available from MaxMind's City databases but **not** from DB-IP's Lite editions.
+⚠️ Postal codes are available from MaxMind's City databases but **not** from DB-IP's Lite editions. InternetData returns city, region, postal code, coordinates and the organization only with an API key.
 
 #### Offline databases — MaxMind / DB-IP (`maxmind`)
 
@@ -129,6 +130,15 @@ If you cannot write to `/usr/share/GeoIP` — shared hosting, or a container run
 - **Rate limits**: undocumented
 - **Requirements**: none
 - Country and ISP only.
+
+#### InternetData (`internetdata`)
+
+- **Service**: [https://internetdata.io](https://internetdata.io)
+- **Requirements**: none. Without a key a server has a daily allowance, after which the API answers `429` until the next UTC day, and GeoIP stops asking until then. A free key from [https://app.internetdata.io](https://app.internetdata.io) lifts it. The numbers are in the [rate limits](https://docs.internetdata.io/api/rate-limits).
+- Without a key, country and network (ASN number and name). A key adds the organization (the company that holds the network), city, region, postal code and coordinates.
+- Past a key's own daily allowance the API answers with country and network only. GeoIP doesn't store those answers, and tries again the next UTC day.
+- Private and reserved addresses are recognized locally, so they never use the allowance.
+- [Terms](https://internetdata.io/terms) and [privacy](https://internetdata.io/privacy).
 
 ### Configuring in code
 
