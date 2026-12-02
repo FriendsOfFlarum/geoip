@@ -17,6 +17,7 @@ use FoF\GeoIP\Api\GeoIP;
 use FoF\GeoIP\Api\ServiceResponse;
 use FoF\GeoIP\Concerns\ServiceInterface;
 use GuzzleHttp\Client;
+use GuzzleHttp\Exception\TransferException;
 use Illuminate\Contracts\Cache\Repository as Cache;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Log\LoggerInterface;
@@ -39,7 +40,6 @@ abstract class BaseGeoService implements ServiceInterface
     {
         $this->client = new Client([
             'base_uri' => $this->host,
-            'verify'   => false,
             'headers'  => [
                 'Accept'     => 'application/json',
                 'Origin'     => $this->url->to('forum')->base(),
@@ -80,10 +80,14 @@ abstract class BaseGeoService implements ServiceInterface
         if (!$this->isRateLimited() || ($this->isRateLimited() && $this->singleLookupsRemaining > 0)) {
             $url = $this->buildUrl($ip, $apiKey);
             $options = $this->getRequestOptions($apiKey);
-            $response = $this->client->get($url, $options);
+            try {
+                $response = $this->client->get($url, $options);
+            } catch (TransferException $e) {
+                throw new TransferException($this->redactedMessage($e, $apiKey), (int) $e->getCode());
+            }
 
             if ($response->getStatusCode() !== 200) {
-                $this->logger->error("Error detected in response from {$this->host}", ['status' => $response->getStatusCode(), 'body' => $response->getBody()->getContents(), 'requestUrl' => $url, 'requestOptions' => $options]);
+                $this->logFailedRequest($response, $url, $options, $apiKey);
 
                 return null;
             }
@@ -111,6 +115,54 @@ abstract class BaseGeoService implements ServiceInterface
     protected function requiresApiKey(): bool
     {
         return true;
+    }
+
+    /**
+     * @param array<string, mixed> $options
+     */
+    protected function logFailedRequest(ResponseInterface $response, string $url, array $options, #[\SensitiveParameter] ?string $apiKey): void
+    {
+        $this->logger->error("Error detected in response from {$this->host}", $this->redact([
+            'status'         => $response->getStatusCode(),
+            'body'           => $response->getBody()->getContents(),
+            'requestUrl'     => $url,
+            'requestOptions' => $options,
+        ], $apiKey));
+    }
+
+    /**
+     * Guzzle's transport errors carry the full request URI. Callers throw a
+     * new exception with this message rather than chaining the original, and
+     * build it themselves so the key is not among the arguments in its trace.
+     */
+    protected function redactedMessage(TransferException $e, #[\SensitiveParameter] ?string $apiKey): string
+    {
+        return $this->redact([$e->getMessage()], $apiKey)[0];
+    }
+
+    /**
+     * Matched by value, so a key in a header, the path or an echoed error body is caught too.
+     *
+     * @param array<array-key, mixed> $data
+     *
+     * @return array<array-key, mixed>
+     */
+    protected function redact(array $data, #[\SensitiveParameter] ?string $apiKey): array
+    {
+        if ($apiKey === null || $apiKey === '') {
+            return $data;
+        }
+
+        // A provider may echo the key back inside a JSON body, with its slashes escaped.
+        $forms = array_unique([$apiKey, rawurlencode($apiKey), urlencode($apiKey), substr((string) json_encode($apiKey), 1, -1)]);
+
+        array_walk_recursive($data, function (mixed &$value) use ($forms) {
+            if (is_string($value)) {
+                $value = str_replace($forms, '[redacted]', $value);
+            }
+        });
+
+        return $data;
     }
 
     /**
@@ -155,14 +207,20 @@ abstract class BaseGeoService implements ServiceInterface
         if (!$this->isRateLimited() || ($this->isRateLimited() && $this->batchLookupsRemaining > 0)) {
             $url = $this->buildBatchUrl($ips, $apiKey);
             $options = $this->getRequestOptions($apiKey, $ips);
-            $response = $this->client->post($url, $this->getRequestOptions($apiKey, $ips));
-
-            if ($response->getStatusCode() !== 200) {
-                $this->logger->error("Error detected in response from {$this->host}", ['status' => $response->getStatusCode(), 'body' => $response->getBody()->getContents(), 'requestUrl' => $url, 'requestOptions' => $options]);
+            try {
+                $response = $this->client->post($url, $options);
+            } catch (TransferException $e) {
+                throw new TransferException($this->redactedMessage($e, $apiKey), (int) $e->getCode());
             }
 
             if ($this->isRateLimited()) {
                 $this->updateRateLimitsFromResponse($response, 'batch');
+            }
+
+            if ($response->getStatusCode() !== 200) {
+                $this->logFailedRequest($response, $url, $options, $apiKey);
+
+                return [];
             }
 
             return $this->parseBatchResponse(json_decode($response->getBody()->getContents()));
