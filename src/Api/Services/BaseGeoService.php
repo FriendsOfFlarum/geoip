@@ -18,6 +18,8 @@ use FoF\GeoIP\Api\ServiceResponse;
 use FoF\GeoIP\Concerns\ServiceInterface;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\TransferException;
+use GuzzleHttp\Psr7\Utils;
+use GuzzleHttp\TransferStats;
 use Illuminate\Contracts\Cache\Repository as Cache;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Log\LoggerInterface;
@@ -35,6 +37,11 @@ abstract class BaseGeoService implements ServiceInterface
 
     protected int $singleLookupsRemaining = 1;
     protected int $batchLookupsRemaining = 1;
+
+    /**
+     * @var array{status_code: int, headers: array<string, string[]>, body: string, url: string, request_options: array<string, mixed>}|null
+     */
+    protected ?array $lastExchange = null;
 
     public function __construct(protected SettingsRepositoryInterface $settings, protected LoggerInterface $logger, protected Cache $cache, protected UrlGenerator $url)
     {
@@ -67,8 +74,20 @@ abstract class BaseGeoService implements ServiceInterface
         return $apiKey === null ? null : (trim($apiKey) ?: null);
     }
 
+    /**
+     * The HTTP request and response of the last single lookup, for the admin
+     * tester, or null when that lookup made no request.
+     *
+     * @return array{status_code: int, headers: array<string, string[]>, body: string, url: string, request_options: array<string, mixed>}|null
+     */
+    public function lastExchange(): ?array
+    {
+        return $this->lastExchange;
+    }
+
     public function get(string $ip): ?ServiceResponse
     {
+        $this->lastExchange = null;
         $apiKey = $this->apiKey();
 
         if ($this->requiresApiKey() && !$apiKey) {
@@ -85,15 +104,32 @@ abstract class BaseGeoService implements ServiceInterface
         if (!$this->isRateLimited() || ($this->isRateLimited() && $this->singleLookupsRemaining > 0)) {
             $url = $this->buildUrl($ip, $apiKey);
             $options = $this->getRequestOptions($apiKey);
+            $effectiveUri = null;
+
             try {
-                $response = $this->client->get($url, $options);
+                $response = $this->client->get($url, $options + [
+                    'on_stats' => function (TransferStats $stats) use (&$effectiveUri) {
+                        $effectiveUri = $stats->getEffectiveUri();
+                    },
+                ]);
             } catch (TransferException $e) {
                 throw new TransferException($this->redactedMessage($e, $apiKey), (int) $e->getCode());
             }
 
             $status = $response->getStatusCode();
-            $contents = $response->getBody()->getContents();
+            // Buffered rather than rewound, since a body need not be seekable.
+            $contents = (string) $response->getBody();
+            $response = $response->withBody(Utils::streamFor($contents));
             $body = json_decode($contents);
+
+            // A key pinned in code is not for the admin to see, so the tester shows none.
+            $this->lastExchange = $this->redact([
+                'status_code'     => $status,
+                'headers'         => $response->getHeaders(),
+                'body'            => $contents,
+                'url'             => (string) ($effectiveUri ?? $url),
+                'request_options' => $options,
+            ], $apiKey);
 
             if ($status === 200 && $this->isRateLimited()) {
                 $this->updateRateLimitsFromResponse($response);
@@ -110,7 +146,8 @@ abstract class BaseGeoService implements ServiceInterface
             if ($failedStatus || $this->hasError($response, $body)) {
                 $this->logFailedRequest("Error detected in response from {$this->host}", $status, $contents, $url, $options, $apiKey);
 
-                return $this->handleError($response, $body);
+                // The error reaches the admin page, where a key pinned in code must not appear.
+                return $this->handleError($response, json_decode($this->redact([$contents], $apiKey)[0]));
             }
 
             GeoIP::clearError($this->serviceName());
@@ -154,9 +191,11 @@ abstract class BaseGeoService implements ServiceInterface
     /**
      * Matched by value, so a key in a header, the path or an echoed error body is caught too.
      *
-     * @param array<array-key, mixed> $data
+     * @template T of array
      *
-     * @return array<array-key, mixed>
+     * @param T $data
+     *
+     * @return T
      */
     protected function redact(array $data, #[\SensitiveParameter] ?string $apiKey): array
     {

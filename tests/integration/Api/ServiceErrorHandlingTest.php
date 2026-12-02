@@ -50,7 +50,7 @@ class ServiceErrorHandlingTest extends TestCase
     private function fakeService(string $class, string $name, array $responses): Services\BaseGeoService
     {
         $this->setting('fof-geoip.service', $name);
-        $this->setting("fof-geoip.services.$name.access_key", 'key');
+        $this->setting("fof-geoip.services.$name.access_key", 'test-access-key-123');
 
         $container = $this->app()->getContainer();
         $service = $container->make($class);
