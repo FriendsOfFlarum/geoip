@@ -153,4 +153,22 @@ class TestGeoipEffectiveKeyTest extends TestCase
         $this->assertStringContainsString('https://api.ipinfo.io/lite/8.8.8.8', $attributes['request_url']);
         $this->assertStringNotContainsString('setting-key', json_encode($attributes));
     }
+
+    #[Test]
+    public function a_status_the_service_accepts_as_a_result_is_a_success()
+    {
+        $this->setting('fof-geoip.service', 'ipdata');
+        $this->setting('fof-geoip.services.ipdata.access_key', 'setting-key');
+
+        $container = $this->app()->getContainer();
+        $service = $container->make(\FoF\GeoIP\Api\Services\IPData::class);
+        FakeHttp::attach($service, [new Response(400, [], '{"message":"8.8.8.8 is a reserved IP address."}')]);
+        $container->instance(\FoF\GeoIP\Api\Services\IPData::class, $service);
+
+        $attributes = $this->runTest();
+
+        $this->assertTrue($attributes['success']);
+        $this->assertNull($attributes['error']);
+        $this->assertSame(400, $attributes['http_status_code']);
+    }
 }

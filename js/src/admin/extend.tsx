@@ -108,8 +108,9 @@ export default [
     .customSetting(function (this: AdminPage) {
       if (!app.data['fof-geoip.serviceUnavailable']) return null;
 
-      // Describes the service active when the page loaded.
-      if (!app.data['fof-geoip.forcedService'] && this.setting('fof-geoip.service')() !== app.data.settings['fof-geoip.service']) return null;
+      // Describes the service active when the page loaded, which saving does not update.
+      const selected = (app.data['fof-geoip.forcedService'] as string | null) || this.setting('fof-geoip.service')();
+      if (selected !== app.data['fof-geoip.checkedService']) return null;
 
       return (
         <Alert type="error" className="Form-group" dismissible={false}>

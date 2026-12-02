@@ -75,8 +75,9 @@ class TestGeoipController implements RequestHandlerInterface
 
             $rawHttpResponse = $service instanceof BaseGeoService ? ($service->lastExchange() ?? []) : [];
 
-            $isSuccess = $response !== null && $this->isResponseSuccessful($rawHttpResponse, $response);
-            $errorMessage = $this->getErrorMessage($rawHttpResponse, $response);
+            // The service itself decides which statuses carry a result, such as ipdata's 400 for a reserved address.
+            $isSuccess = $response !== null && ($service instanceof BaseGeoService ? !$response->fake : $this->isResponseSuccessful($rawHttpResponse, $response));
+            $errorMessage = $isSuccess ? null : $this->getErrorMessage($rawHttpResponse, $response);
 
             if ($response === null && $errorMessage === null) {
                 $errorMessage = $service instanceof BaseGeoService && $rawHttpResponse === []

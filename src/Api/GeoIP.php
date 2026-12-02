@@ -13,10 +13,12 @@ namespace FoF\GeoIP\Api;
 
 use Carbon\Carbon;
 use Flarum\Settings\SettingsRepositoryInterface;
+use FoF\GeoIP\Command\FetchIPInfoHandler;
 use FoF\GeoIP\Concerns\OfflineServiceInterface;
 use FoF\GeoIP\Concerns\ServiceInterface;
 use FoF\GeoIP\Model\IPInfo;
 use FoF\GeoIP\Traits\HandlesGeoIPErrors;
+use Illuminate\Contracts\Cache\Repository as Cache;
 use Psr\Log\LoggerInterface;
 
 class GeoIP
@@ -343,10 +345,32 @@ class GeoIP
     }
 
     /**
+     * For failures that hold for every address alike (an unreachable provider,
+     * a rejected key, an exhausted quota), so lookups wait rather than retry
+     * each address. Kept in the cache, which every process shares.
+     */
+    public static function pause(string $service): void
+    {
+        resolve(Cache::class)->put("fof-geoip.paused.$service", true, FetchIPInfoHandler::FAILURE_COOLDOWN);
+    }
+
+    public static function isPaused(?string $service): bool
+    {
+        return $service !== null && resolve(Cache::class)->has("fof-geoip.paused.$service");
+    }
+
+    public static function resume(string $service): void
+    {
+        resolve(Cache::class)->forget("fof-geoip.paused.$service");
+    }
+
+    /**
      * Called on every successful lookup; the settings are read from memory.
      */
     public static function clearError(string $service): void
     {
+        self::resume($service);
+
         $settings = resolve('flarum.settings');
 
         if ($settings->get("fof-geoip.services.$service.error") !== null) {

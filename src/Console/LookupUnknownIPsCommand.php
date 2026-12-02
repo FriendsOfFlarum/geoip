@@ -170,7 +170,17 @@ class LookupUnknownIPsCommand extends Command
             $this->output->progressStart($total);
         }
 
+        $service = (string) $this->geoIP->getServiceName();
+        $paused = false;
+
+        // Asked for explicitly, so it tries the service once more rather than skipping everything.
+        GeoIP::resume($service);
+
         foreach (array_chunk($addresses, 100) as $chunk) {
+            if ($paused = GeoIP::isPaused($service)) {
+                break;
+            }
+
             if ($this->geoIP->batchSupported()) {
                 $this->bus->dispatch(new FetchIPInfoBatch(ips: $chunk, refresh: $force));
 
@@ -186,6 +196,11 @@ class LookupUnknownIPsCommand extends Command
             }
 
             foreach ($chunk as $ip) {
+                // Every remaining address would fail the same way.
+                if ($paused = GeoIP::isPaused($service)) {
+                    break 2;
+                }
+
                 if ($verbose) {
                     $this->line("  $ip");
                 }
@@ -200,6 +215,13 @@ class LookupUnknownIPsCommand extends Command
 
         if (!$verbose) {
             $this->output->progressFinish();
+        }
+
+        if ($paused) {
+            $this->error(sprintf(
+                'Stopped: the service is failing for every address (%s). Fix the cause and run the command again.',
+                (string) resolve('flarum.settings')->get("fof-geoip.services.$service.error")
+            ));
         }
 
         $this->report($addresses);

@@ -14,6 +14,7 @@ namespace FoF\GeoIP\Command;
 use FoF\GeoIP\Api\GeoIP;
 use FoF\GeoIP\Model\IPInfo;
 use FoF\GeoIP\Repositories\GeoIPRepository;
+use GuzzleHttp\Exception\TransferException;
 use Illuminate\Contracts\Cache\Repository as Cache;
 use Psr\Log\LoggerInterface;
 
@@ -52,7 +53,7 @@ class FetchIPInfoHandler
 
         $cooldownKey = self::cooldownKey($this->geoip->getServiceName(), $command->ip);
 
-        if (!$command->refresh && $this->cache->has($cooldownKey)) {
+        if (!$command->refresh && ($this->cache->has($cooldownKey) || GeoIP::isPaused($this->geoip->getServiceName()))) {
             return IPInfo::query()->firstOrNew(['address' => $command->ip]);
         }
 
@@ -71,6 +72,13 @@ class FetchIPInfoHandler
 
             try {
                 $response = $this->geoip->get($command->ip);
+            } catch (TransferException $e) {
+                // An unreachable provider is reported like a rejection, not raised into the request that saved a post.
+                $this->log->error('[fof/geoip] '.$e->getMessage());
+                $service = (string) $this->geoip->getServiceName();
+                GeoIP::pause($service);
+                // Without the address and timings, so repeats are recognised as the same error.
+                $response = GeoIP::setError($service, 'Could not reach the service');
             } catch (\Throwable $e) {
                 $this->cache->put($cooldownKey, true, self::FAILURE_COOLDOWN);
 

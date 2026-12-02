@@ -76,13 +76,16 @@ class IPInfoResource extends Resource\AbstractDatabaseResource
         $key = $this->settings->get(self::ID_KEY_SETTING);
 
         if (!$key) {
-            // A long-running process may have cached the settings before the migration stored the key.
-            $key = $this->db->table('settings')->where('key', self::ID_KEY_SETTING)->value('value');
-        }
+            // Written only if absent and read back, so concurrent processes, and
+            // ones whose settings cache predates the migration, agree on one key.
+            $settings = fn () => $this->db->table('settings')->where('key', self::ID_KEY_SETTING);
+            $fresh = bin2hex(random_bytes(32));
 
-        if (!$key) {
-            $key = bin2hex(random_bytes(32));
-            $this->settings->set(self::ID_KEY_SETTING, $key);
+            $settings()->where(fn ($query) => $query->whereNull('value')->orWhere('value', ''))->update(['value' => $fresh]);
+            $this->db->table('settings')->insertOrIgnore(['key' => self::ID_KEY_SETTING, 'value' => $fresh]);
+
+            // From the primary, which a read replica may not have caught up with.
+            $key = (string) $settings()->useWritePdo()->value('value');
         }
 
         return $this->idKey = $key;
@@ -133,11 +136,12 @@ class IPInfoResource extends Resource\AbstractDatabaseResource
         return $actor->hasPermissionLike('discussion.viewIpsPosts')
             // Group permissions outlive a disabled extension.
             || ($this->extensions->isEnabled('flarum-messages') && $actor->can('dialog.viewIps'))
+            || $this->isShownInAuditLog($actor, $ip)
+            // Last: last_ip_address has no index, and a moderator's scope spans every user's tokens.
             || AccessToken::query()
                 ->whereVisibleTo($actor)
                 ->where('last_ip_address', $ip)
-                ->exists()
-            || $this->isShownInAuditLog($actor, $ip);
+                ->exists();
     }
 
     /**

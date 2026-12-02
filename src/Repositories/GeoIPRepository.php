@@ -82,7 +82,7 @@ class GeoIPRepository
             return $this->lookupInline($ip);
         }
 
-        if ($this->cache->has(FetchIPInfoHandler::cooldownKey($this->geoIP->getServiceName(), $ip))) {
+        if ($this->cache->has(FetchIPInfoHandler::cooldownKey($this->geoIP->getServiceName(), $ip)) || GeoIP::isPaused($this->geoIP->getServiceName())) {
             return null;
         }
 

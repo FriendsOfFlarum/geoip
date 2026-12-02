@@ -46,7 +46,10 @@ abstract class BaseGeoService implements ServiceInterface
     public function __construct(protected SettingsRepositoryInterface $settings, protected LoggerInterface $logger, protected Cache $cache, protected UrlGenerator $url)
     {
         $this->client = new Client([
-            'base_uri' => $this->host,
+            'base_uri'        => $this->host,
+            // Lookups can run inside a page request on the sync queue.
+            'connect_timeout' => 5,
+            'timeout'         => 10,
             'headers'  => [
                 'Accept'     => 'application/json',
                 'Origin'     => $this->url->to('forum')->base(),
@@ -76,7 +79,7 @@ abstract class BaseGeoService implements ServiceInterface
 
     /**
      * The HTTP request and response of the last single lookup, for the admin
-     * tester, or null when that lookup made no request.
+     * tester, or null when no response was received.
      *
      * @return array{status_code: int, headers: array<string, string[]>, body: string, url: string, request_options: array<string, mixed>}|null
      */
@@ -131,7 +134,7 @@ abstract class BaseGeoService implements ServiceInterface
                 'request_options' => $options,
             ], $apiKey);
 
-            if ($status === 200 && $this->isRateLimited()) {
+            if ($this->isRateLimited()) {
                 $this->updateRateLimitsFromResponse($response);
             }
 
@@ -143,11 +146,14 @@ abstract class BaseGeoService implements ServiceInterface
 
             $failedStatus = ($status < 200 || $status >= 300) && !$this->isResultDespiteStatus($response, $body);
 
+            if ($failedStatus && $this->failsForEveryAddress($status)) {
+                GeoIP::pause($this->serviceName());
+            }
+
             if ($failedStatus || $this->hasError($response, $body)) {
                 $this->logFailedRequest("Error detected in response from {$this->host}", $status, $contents, $url, $options, $apiKey);
 
-                // The error reaches the admin page, where a key pinned in code must not appear.
-                return $this->handleError($response, json_decode($this->redact([$contents], $apiKey)[0]));
+                return $this->handleError($response, $this->redactedBody($contents, $apiKey));
             }
 
             GeoIP::clearError($this->serviceName());
@@ -176,6 +182,27 @@ abstract class BaseGeoService implements ServiceInterface
             'requestUrl'     => $url,
             'requestOptions' => $options,
         ], $apiKey));
+    }
+
+    /**
+     * A rejected key, an exhausted quota or a server error, as opposed to a
+     * rejection of the one address asked about.
+     */
+    protected function failsForEveryAddress(int $status): bool
+    {
+        return in_array($status, [401, 403, 429], true) || $status >= 500;
+    }
+
+    /**
+     * The error reaches the admin page, where a key pinned in code must not
+     * appear. Masked after decoding, so the mask cannot break the JSON.
+     */
+    protected function redactedBody(string $contents, #[\SensitiveParameter] ?string $apiKey): object
+    {
+        $body = json_decode($contents, true);
+        $body = json_decode((string) json_encode(is_array($body) ? $this->redact($body, $apiKey) : []));
+
+        return is_object($body) ? $body : (object) $body;
     }
 
     /**
@@ -270,6 +297,10 @@ abstract class BaseGeoService implements ServiceInterface
                 $this->updateRateLimitsFromResponse($response, 'batch');
             }
 
+            if ($this->failsForEveryAddress($response->getStatusCode())) {
+                GeoIP::pause($this->serviceName());
+            }
+
             if ($response->getStatusCode() !== 200 || !is_array($body)) {
                 $this->logFailedRequest("Error detected in response from {$this->host}", $response->getStatusCode(), $contents, $url, $options, $apiKey);
                 GeoIP::setError($this->serviceName(), "Batch lookup failed (HTTP {$response->getStatusCode()})");
@@ -277,7 +308,13 @@ abstract class BaseGeoService implements ServiceInterface
                 return [];
             }
 
-            return $this->parseBatchResponse($body);
+            $results = $this->parseBatchResponse($body);
+
+            if ($results !== []) {
+                GeoIP::clearError($this->serviceName());
+            }
+
+            return $results;
         } else {
             $this->storeForLaterLookup($ips);
 

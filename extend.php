@@ -63,6 +63,7 @@ return [
             // working and posts simply never get flags, so the admin page says
             // so rather than leaving it to be discovered.
             $document->payload['fof-geoip.serviceUnavailable'] = !$geoip->isAvailable();
+            $document->payload['fof-geoip.checkedService'] = $geoip->getServiceName();
         }),
 
     (new Extend\Frontend('common'))
