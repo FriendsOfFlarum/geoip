@@ -50,7 +50,7 @@ abstract class BaseGeoService implements ServiceInterface
             // Lookups can run inside a page request on the sync queue.
             'connect_timeout' => 5,
             'timeout'         => 10,
-            'headers'  => [
+            'headers'         => [
                 'Accept'     => 'application/json',
                 'Origin'     => $this->url->to('forum')->base(),
             ],
@@ -284,6 +284,7 @@ abstract class BaseGeoService implements ServiceInterface
         if (!$this->isRateLimited() || ($this->isRateLimited() && $this->batchLookupsRemaining > 0)) {
             $url = $this->buildBatchUrl($ips, $apiKey);
             $options = $this->getRequestOptions($apiKey, $ips);
+
             try {
                 $response = $this->client->post($url, $options);
             } catch (TransferException $e) {
