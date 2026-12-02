@@ -19,7 +19,8 @@ use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 
 /**
- * Keeps the client configuration the service built, so tests see the options it sends.
+ * Answers a service's requests from canned responses instead of the network,
+ * keeping the client configuration the service built.
  */
 class FakeHttp
 {

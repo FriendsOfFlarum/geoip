@@ -284,14 +284,35 @@ class GeoIP
         return null;
     }
 
-    public static function setError(string $service, string $error): ServiceResponse
+    public static function setError(string $service, mixed $error): ServiceResponse
+    {
+        // Providers sometimes send a structured message.
+        $error = is_string($error) && $error !== '' ? $error : (string) json_encode($error);
+
+        $settings = resolve('flarum.settings');
+
+        // Spares the settings table a write per failed lookup during an outage.
+        $recent = (int) $settings->get("fof-geoip.services.$service.last_error_time") > time() - 60;
+
+        if (!$recent || $settings->get("fof-geoip.services.$service.error") !== $error) {
+            $settings->set("fof-geoip.services.$service.last_error_time", time());
+            $settings->set("fof-geoip.services.$service.error", $error);
+        }
+
+        return self::getFakeResponse($service, $error);
+    }
+
+    /**
+     * Called on every successful lookup; the settings are read from memory.
+     */
+    public static function clearError(string $service): void
     {
         $settings = resolve('flarum.settings');
 
-        $settings->set("fof-geoip.services.$service.last_error_time", time());
-        $settings->set("fof-geoip.services.$service.error", $error);
-
-        return self::getFakeResponse($service, $error);
+        if ($settings->get("fof-geoip.services.$service.error") !== null) {
+            $settings->delete("fof-geoip.services.$service.error");
+            $settings->delete("fof-geoip.services.$service.last_error_time");
+        }
     }
 
     protected static function getFakeResponse(string $service, string $error): ServiceResponse

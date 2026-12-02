@@ -95,12 +95,19 @@ class IPData extends BaseGeoService
 
     protected function hasError(ResponseInterface $response, mixed $body): bool
     {
-        return isset($body->error) || ($response->getStatusCode() >= 400 && !Str::contains($body?->message, ['is a reserved IP address']));
+        return isset($body->error);
+    }
+
+    protected function isResultDespiteStatus(ResponseInterface $response, object $body): bool
+    {
+        return $response->getStatusCode() === 400
+            && is_string($body->message ?? null)
+            && Str::contains($body->message, 'is a reserved IP address');
     }
 
     protected function handleError(ResponseInterface $response, object $body): ?ServiceResponse
     {
-        return GeoIP::setError('ipdata', $body->error->message ?? json_encode($body));
+        return GeoIP::setError('ipdata', $body->error->message ?? $body->message ?? json_encode($body));
     }
 
     protected function parseResponse(object $body): ServiceResponse

@@ -48,15 +48,20 @@ abstract class BaseGeoService implements ServiceInterface
     }
 
     /**
+     * Requires a prefix of the form "fof-geoip.services.<name>".
+     */
+    protected function serviceName(): string
+    {
+        return substr($this->settingPrefix, strrpos($this->settingPrefix, '.') + 1);
+    }
+
+    /**
      * The API key, resolved through GeoIP so a value pinned by the Services
      * extender takes precedence over the stored setting.
      */
     protected function apiKey(): ?string
     {
-        // The prefix is "fof-geoip.services.<name>"; config() takes the name.
-        $serviceName = substr($this->settingPrefix, strrpos($this->settingPrefix, '.') + 1);
-
-        $apiKey = resolve(GeoIP::class)->config($serviceName, 'access_key');
+        $apiKey = resolve(GeoIP::class)->config($this->serviceName(), 'access_key');
 
         // Guard against whitespace pasted in alongside the key.
         return $apiKey === null ? null : (trim($apiKey) ?: null);
@@ -86,23 +91,29 @@ abstract class BaseGeoService implements ServiceInterface
                 throw new TransferException($this->redactedMessage($e, $apiKey), (int) $e->getCode());
             }
 
-            if ($response->getStatusCode() !== 200) {
-                $this->logFailedRequest($response, $url, $options, $apiKey);
+            $status = $response->getStatusCode();
+            $contents = $response->getBody()->getContents();
+            $body = json_decode($contents);
 
-                return null;
-            }
-
-            if ($this->isRateLimited()) {
+            if ($status === 200 && $this->isRateLimited()) {
                 $this->updateRateLimitsFromResponse($response);
             }
 
-            $body = json_decode($response->getBody()->getContents());
+            if (!is_object($body)) {
+                $this->logFailedRequest("Unexpected response from {$this->host}", $status, $contents, $url, $options, $apiKey);
 
-            if ($this->hasError($response, $body)) {
-                $this->logger->error("Error detected in response from {$this->host}");
+                return GeoIP::setError($this->serviceName(), "Unexpected response (HTTP $status)");
+            }
+
+            $failedStatus = ($status < 200 || $status >= 300) && !$this->isResultDespiteStatus($response, $body);
+
+            if ($failedStatus || $this->hasError($response, $body)) {
+                $this->logFailedRequest("Error detected in response from {$this->host}", $status, $contents, $url, $options, $apiKey);
 
                 return $this->handleError($response, $body);
             }
+
+            GeoIP::clearError($this->serviceName());
 
             return $this->parseResponse($body);
         } else {
@@ -120,11 +131,11 @@ abstract class BaseGeoService implements ServiceInterface
     /**
      * @param array<string, mixed> $options
      */
-    protected function logFailedRequest(ResponseInterface $response, string $url, array $options, #[\SensitiveParameter] ?string $apiKey): void
+    protected function logFailedRequest(string $message, int $status, string $body, string $url, array $options, #[\SensitiveParameter] ?string $apiKey): void
     {
-        $this->logger->error("Error detected in response from {$this->host}", $this->redact([
-            'status'         => $response->getStatusCode(),
-            'body'           => $response->getBody()->getContents(),
+        $this->logger->error($message, $this->redact([
+            'status'         => $status,
+            'body'           => $body,
             'requestUrl'     => $url,
             'requestOptions' => $options,
         ], $apiKey));
@@ -213,17 +224,21 @@ abstract class BaseGeoService implements ServiceInterface
                 throw new TransferException($this->redactedMessage($e, $apiKey), (int) $e->getCode());
             }
 
+            $contents = $response->getBody()->getContents();
+            $body = json_decode($contents);
+
             if ($this->isRateLimited()) {
                 $this->updateRateLimitsFromResponse($response, 'batch');
             }
 
-            if ($response->getStatusCode() !== 200) {
-                $this->logFailedRequest($response, $url, $options, $apiKey);
+            if ($response->getStatusCode() !== 200 || !is_array($body)) {
+                $this->logFailedRequest("Error detected in response from {$this->host}", $response->getStatusCode(), $contents, $url, $options, $apiKey);
+                GeoIP::setError($this->serviceName(), "Batch lookup failed (HTTP {$response->getStatusCode()})");
 
                 return [];
             }
 
-            return $this->parseBatchResponse(json_decode($response->getBody()->getContents()));
+            return $this->parseBatchResponse($body);
         } else {
             $this->storeForLaterLookup($ips);
 
@@ -254,8 +269,26 @@ abstract class BaseGeoService implements ServiceInterface
 
     abstract protected function getRequestOptions(?string $apiKey, ?array $ips = null): array;
 
-    abstract protected function hasError(ResponseInterface $response, mixed $body): bool;
+    /**
+     * Whether a JSON body sent with a non-2xx status is nevertheless a lookup
+     * result, such as a provider answering a reserved address with a 400.
+     */
+    protected function isResultDespiteStatus(ResponseInterface $response, object $body): bool
+    {
+        return false;
+    }
 
+    /**
+     * Called for a JSON object body sent with a 2xx status, or with another
+     * status that isResultDespiteStatus() accepts; any other status is an
+     * error without asking.
+     */
+    abstract protected function hasError(ResponseInterface $response, object $body): bool;
+
+    /**
+     * Report through {@see GeoIP::setError()}, which is what shows the error
+     * on the admin page.
+     */
     abstract protected function handleError(ResponseInterface $response, object $body): ?ServiceResponse;
 
     abstract protected function parseResponse(object $body): ServiceResponse;

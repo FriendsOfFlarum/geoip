@@ -14,6 +14,7 @@ namespace FoF\GeoIP\Command;
 use FoF\GeoIP\Api\GeoIP;
 use FoF\GeoIP\Model\IPInfo;
 use FoF\GeoIP\Repositories\GeoIPRepository;
+use Illuminate\Contracts\Cache\Repository as Cache;
 use Psr\Log\LoggerInterface;
 
 class FetchIPInfoHandler
@@ -21,8 +22,24 @@ class FetchIPInfoHandler
     public function __construct(
         protected GeoIP $geoip,
         protected GeoIPRepository $repository,
-        protected LoggerInterface $log
+        protected LoggerInterface $log,
+        protected Cache $cache
     ) {
+    }
+
+    /**
+     * Failures are not stored, so without this every view of the address
+     * would ask the provider again.
+     */
+    public const FAILURE_COOLDOWN = 300;
+
+    /**
+     * Per service, so switching to another one is not held back by failures
+     * of the last.
+     */
+    public static function cooldownKey(?string $service, string $ip): string
+    {
+        return "fof-geoip.failed.$service.$ip";
     }
 
     public function handle(FetchIPInfo $command): IPInfo
@@ -30,6 +47,12 @@ class FetchIPInfoHandler
         if (!$this->repository->isValidIP($command->ip)) {
             $this->log->info('Invalid IP address: '.$command->ip);
 
+            return IPInfo::query()->firstOrNew(['address' => $command->ip]);
+        }
+
+        $cooldownKey = self::cooldownKey($this->geoip->getServiceName(), $command->ip);
+
+        if (!$command->refresh && $this->cache->has($cooldownKey)) {
             return IPInfo::query()->firstOrNew(['address' => $command->ip]);
         }
 
@@ -46,13 +69,20 @@ class FetchIPInfoHandler
                 return $ipInfo;
             }
 
-            $response = $this->geoip->get($command->ip);
+            try {
+                $response = $this->geoip->get($command->ip);
+            } catch (\Throwable $e) {
+                $this->cache->put($cooldownKey, true, self::FAILURE_COOLDOWN);
+
+                throw $e;
+            }
 
             if (!$response || $response->fake) {
                 $this->log->error("Unable to fetch IP information for IP: {$command->ip}", $response ? $response->toJSON() : []);
+                $this->cache->put($cooldownKey, true, self::FAILURE_COOLDOWN);
             }
 
-            if ($response) {
+            if ($response && !$response->fake) {
                 $data = $response->toDatabaseAttributes();
                 // The address looked up, not whatever the service echoed back.
                 $data['address'] = $command->ip;

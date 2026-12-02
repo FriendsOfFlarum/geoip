@@ -117,7 +117,7 @@ export default [
 
     // An error from the currently-selected service, surfaced above the settings.
     .customSetting(function (this: AdminPage) {
-      const service = this.setting('fof-geoip.service')();
+      const service = (app.data['fof-geoip.forcedService'] as string | null) || this.setting('fof-geoip.service')();
       const error = app.data.settings[`fof-geoip.services.${service}.error`] as string | undefined;
 
       if (!error) return null;

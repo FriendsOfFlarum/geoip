@@ -57,7 +57,7 @@ class IPSevenEx extends BaseGeoService
 
     protected function handleError(ResponseInterface $response, object $body): ?ServiceResponse
     {
-        return GeoIP::setError('ipsevenex', $body->data ?? json_encode($body));
+        return GeoIP::setError('ipsevenex', is_string($body->data ?? null) ? $body->data : json_encode($body));
     }
 
     protected function parseResponse(object $body): ServiceResponse

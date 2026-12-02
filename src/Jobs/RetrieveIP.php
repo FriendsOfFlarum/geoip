@@ -51,11 +51,16 @@ class RetrieveIP extends AbstractJob
         static::$retrieving[] = $ip;
         $cache->add($cacheKey, true, 60);
 
-        /** @var IPInfo $ipInfo */
-        $ipInfo = $bus->dispatch(new FetchIPInfo($ip));
+        try {
+            /** @var IPInfo $ipInfo */
+            $ipInfo = $bus->dispatch(new FetchIPInfo($ip));
+        } finally {
+            // A long-running worker would otherwise never retry a failed
+            // address; FetchIPInfoHandler spaces out the retries.
+            static::$retrieving = array_diff(static::$retrieving, [$ip]);
+        }
 
         if ($ipInfo->exists) {
-            static::$retrieving = array_diff(static::$retrieving, [$ip]);
             $cache->forget("fof-geoip.retrieving.$ip");
         }
     }

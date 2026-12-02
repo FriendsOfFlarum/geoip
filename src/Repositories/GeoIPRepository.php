@@ -14,10 +14,12 @@ namespace FoF\GeoIP\Repositories;
 use Flarum\Post\Post;
 use FoF\GeoIP\Api\GeoIP;
 use FoF\GeoIP\Command\FetchIPInfo;
+use FoF\GeoIP\Command\FetchIPInfoHandler;
 use FoF\GeoIP\Concerns\OfflineServiceInterface;
 use FoF\GeoIP\Jobs\RetrieveIP;
 use FoF\GeoIP\Model\IPInfo;
 use Illuminate\Contracts\Bus\Dispatcher;
+use Illuminate\Contracts\Cache\Repository as Cache;
 use Illuminate\Contracts\Queue\Queue;
 use Illuminate\Support\Arr;
 
@@ -26,8 +28,10 @@ class GeoIPRepository
     public function __construct(
         protected GeoIP $geoIP,
         protected Queue $queue,
-        protected Dispatcher $bus
+        protected Dispatcher $bus,
+        protected ?Cache $cache = null
     ) {
+        $this->cache ??= resolve(Cache::class);
     }
 
     /**
@@ -76,6 +80,10 @@ class GeoIPRepository
 
         if ($this->geoIP->getService() instanceof OfflineServiceInterface) {
             return $this->lookupInline($ip);
+        }
+
+        if ($this->cache->has(FetchIPInfoHandler::cooldownKey($this->geoIP->getServiceName(), $ip))) {
+            return null;
         }
 
         // If we're already retrieving this IP, we don't want to queue it again.
