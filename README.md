@@ -138,6 +138,7 @@ If you cannot write to `/usr/share/GeoIP` — shared hosting, or a container run
 - Without a key, country and network (ASN number and name). A key adds the organization (the company that holds the network), city, region, postal code and coordinates.
 - Past a key's own daily allowance the API answers with country and network only. GeoIP doesn't store those answers, and tries again the next UTC day.
 - Private and reserved addresses are recognized locally, so they never use the allowance.
+- Showing the country it returns on your forum, flags on posts to guests included, is fine on any plan, keyless too: that's the forum using the answer, not redistributing it.
 - [Terms](https://internetdata.io/terms) and [privacy](https://internetdata.io/privacy).
 
 ### Configuring in code
