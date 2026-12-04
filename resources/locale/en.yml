@@ -30,7 +30,7 @@ fof-geoip:
       service_ipinfo-lite_description: Use <b>https://ipinfo.io</b> to retrieve IP information without any rate limiting or restrictions. Requires registration for a free API key.
 
       service_internetdata_label: InternetData
-      service_internetdata_description: Use <b>https://internetdata.io</b> to retrieve country and network data. Without an API key a server has a daily allowance, after which lookups wait until the next UTC day. A free key from <b>https://app.internetdata.io</b> lifts it and adds the organization, city, region, postal code and coordinates. See <b>https://docs.internetdata.io/api/rate-limits</b> for the numbers.
+      service_internetdata_description: Use <b>https://internetdata.io</b> to retrieve country and network data. Without an API key a server has a daily allowance, after which lookups wait until the next UTC day. A key from <b>https://app.internetdata.io</b> lifts it, and a paid plan adds the organization, city, region, postal code and coordinates. See <b>https://docs.internetdata.io/api/rate-limits</b> for the numbers.
       service_internetdata_access_key_help: Optional. Without a key only country and network data are looked up, within the daily allowance.
 
       service_maxmind_label: Offline databases (MaxMind / DB-IP)
