@@ -13,6 +13,7 @@ namespace FoF\GeoIP\Api\Services;
 
 use FoF\GeoIP\Api\ServiceResponse;
 use FoF\GeoIP\Concerns\OfflineServiceInterface;
+use FoF\GeoIP\Util\ReservedRange;
 use MaxMind\Db\Reader;
 use Psr\Log\LoggerInterface;
 
@@ -125,7 +126,7 @@ class MaxMindDb implements OfflineServiceInterface
             // This matches ip-api, which reports them as "private range" and
             // which IPApi stores rather than treating as an error — without a
             // stored record the address would be re-queued on every render.
-            $reservedRange = $this->reservedRange($ip);
+            $reservedRange = ReservedRange::of($ip);
 
             if ($reservedRange !== null) {
                 return (new ServiceResponse($this->dataProvider()))
@@ -219,37 +220,6 @@ class MaxMindDb implements OfflineServiceInterface
                 $this->logger->warning("[fof/geoip] Could not open $kind database at $path: ".$e->getMessage());
             }
         }
-    }
-
-    /**
-     * Classify an address that no database covers.
-     *
-     * Returns the wording ip-api uses for the same address, so a record looks
-     * the same whichever service produced it, or null for a public address
-     * that is simply absent.
-     */
-    private function reservedRange(string $ip): ?string
-    {
-        // Not an address at all — nothing to classify.
-        if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
-            return null;
-        }
-
-        // Public, routable addresses are neither private nor reserved.
-        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false) {
-            return null;
-        }
-
-        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE) === false) {
-            return 'private range';
-        }
-
-        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_RES_RANGE) === false) {
-            return 'reserved range';
-        }
-
-        // Not a valid address at all.
-        return null;
     }
 
     /**

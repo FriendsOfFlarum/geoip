@@ -19,7 +19,6 @@ use FoF\GeoIP\Api\Services\InternetData;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Container\Container;
 use Illuminate\Contracts\Cache\Repository as Cache;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -215,31 +214,6 @@ class InternetDataTest extends TestCase
     }
 
     #[Test]
-    #[DataProvider('ranges')]
-    public function a_private_or_reserved_address_is_named_by_its_range(string $ip, ?string $range): void
-    {
-        $this->assertSame($range, $this->call($this->service(), 'reservedRange', $ip));
-    }
-
-    /**
-     * @return array<string, array{string, string|null}>
-     */
-    public static function ranges(): array
-    {
-        return [
-            'private v4'     => ['10.0.0.1', 'private range'],
-            'private v4 b'   => ['192.168.1.20', 'private range'],
-            'private v6'     => ['fd00::1', 'private range'],
-            'loopback'       => ['127.0.0.1', 'reserved range'],
-            'link local'     => ['169.254.1.1', 'reserved range'],
-            'loopback v6'    => ['::1', 'reserved range'],
-            'public v4'      => ['8.8.8.8', null],
-            'public v6'      => ['2001:4860:4860::8888', null],
-            'not an address' => ['example.com', null],
-        ];
-    }
-
-    #[Test]
     public function the_response_saves_as_the_columns_the_table_has(): void
     {
         $response = $this->call($this->service(), 'parseResponse', json_decode($this->keyed()));
@@ -323,5 +297,23 @@ class InternetDataTest extends TestCase
 
         Carbon::setTestNow(Carbon::parse('2026-12-03 00:00:00', 'UTC'));
         $this->assertSame(86400, $this->call($this->service(), 'secondsUntilNextUtcDay'));
+    }
+
+    /**
+     * A clock that moves across midnight between two reads must not make the
+     * pause 0 seconds, which does not pause at all.
+     */
+    #[Test]
+    public function the_wait_for_the_next_utc_day_reads_the_clock_once_and_is_never_zero(): void
+    {
+        $reads = 0;
+        Carbon::setTestNow(function () use (&$reads): Carbon {
+            return $reads++ === 0
+                ? Carbon::parse('2026-12-03 23:59:59.900000', 'UTC')
+                : Carbon::parse('2026-12-04 00:00:00.100000', 'UTC');
+        });
+
+        $this->assertSame(1, $this->call($this->service(), 'secondsUntilNextUtcDay'));
+        $this->assertSame(1, $reads);
     }
 }

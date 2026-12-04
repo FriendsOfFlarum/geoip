@@ -155,6 +155,33 @@ class InternetDataLookupTest extends TestCase
     }
 
     #[Test]
+    public function an_ipv4_mapped_public_address_is_looked_up_with_the_full_address(): void
+    {
+        $fake = $this->fakeService([new Response(200, [], str_replace('"ip":"8.8.8.8"', '"ip":"::ffff:8.8.8.8"', $this->keyless()))]);
+
+        $info = $this->lookUp('::ffff:8.8.8.8');
+
+        $this->assertCount(1, $fake->history);
+        $this->assertSame('/::ffff:8.8.8.8', rawurldecode($fake->history[0]['request']->getUri()->getPath()));
+        $this->assertSame('US', $info->country_code);
+        $this->assertSame('AS15169 Google LLC', $info->as);
+        $this->assertSame('Google LLC', IPInfo::query()->find('::ffff:8.8.8.8')->isp);
+    }
+
+    #[Test]
+    public function an_ipv4_mapped_private_address_is_answered_without_a_request(): void
+    {
+        $fake = $this->fakeService([]);
+
+        $private = $this->service()->get('::ffff:10.0.0.1');
+        $loopback = $this->service()->get('::ffff:127.0.0.1');
+
+        $this->assertSame('private range', $private->getIsp());
+        $this->assertSame('reserved range', $loopback->getIsp());
+        $this->assertCount(0, $fake->history);
+    }
+
+    #[Test]
     public function a_failed_lookup_is_not_stored_as_the_address_record(): void
     {
         $this->fakeService([new Response(429, [], '{"error":"quota exceeded"}')]);
@@ -234,6 +261,19 @@ class InternetDataLookupTest extends TestCase
         $this->assertTrue(GeoIP::isPaused('internetdata'));
 
         Carbon::setTestNow(Carbon::parse('2026-12-04 00:00:01', 'UTC'));
+        $this->assertFalse(GeoIP::isPaused('internetdata'));
+    }
+
+    #[Test]
+    public function a_429_without_retry_after_pauses_a_keyed_server_for_the_usual_few_minutes(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-03 18:00:00', 'UTC'));
+        $this->fakeService([new Response(429, [], '{"error":"rate limited"}')], 'abc123');
+
+        $this->lookUp('8.8.8.8');
+        $this->assertTrue(GeoIP::isPaused('internetdata'));
+
+        Carbon::setTestNow(Carbon::parse('2026-12-03 18:06:00', 'UTC'));
         $this->assertFalse(GeoIP::isPaused('internetdata'));
     }
 

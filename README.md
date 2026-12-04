@@ -136,6 +136,7 @@ If you cannot write to `/usr/share/GeoIP` — shared hosting, or a container run
 - **Service**: [https://internetdata.io](https://internetdata.io)
 - **Requirements**: none. Without a key a server has a daily allowance, after which the API answers `429` until the next UTC day, and GeoIP stops asking until then. A free key from [https://app.internetdata.io](https://app.internetdata.io) lifts it. The numbers are in the [rate limits](https://docs.internetdata.io/api/rate-limits).
 - Without a key, country and network (ASN number and name). A key adds the organization (the company that holds the network), city, region, postal code and coordinates.
+- Addresses saved without a key keep only the country and network, as stored records aren't looked up again. After you add a key, `php flarum fof:geoip:lookup --force` fills them in.
 - Past a key's own daily allowance the API answers with country and network only. GeoIP doesn't store those answers, and tries again the next UTC day.
 - Private and reserved addresses are recognized locally, so they never use the allowance.
 - Showing the country it returns on your forum, flags on posts to guests included, is fine on any plan, keyless too: that's the forum using the answer, not redistributing it.

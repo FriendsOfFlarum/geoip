@@ -14,6 +14,7 @@ namespace FoF\GeoIP\Api\Services;
 use Carbon\Carbon;
 use FoF\GeoIP\Api\GeoIP;
 use FoF\GeoIP\Api\ServiceResponse;
+use FoF\GeoIP\Util\ReservedRange;
 use Psr\Http\Message\ResponseInterface;
 
 class InternetData extends BaseGeoService
@@ -53,7 +54,7 @@ class InternetData extends BaseGeoService
      */
     public function get(string $ip): ?ServiceResponse
     {
-        $range = $this->reservedRange($ip);
+        $range = ReservedRange::of($ip);
 
         if ($range === null) {
             return parent::get($ip);
@@ -136,11 +137,13 @@ class InternetData extends BaseGeoService
         if (($body->cap_reached ?? false) === true) {
             GeoIP::pause('internetdata', $this->secondsUntilNextUtcDay());
 
-            return GeoIP::setError('internetdata', 'The daily allowance is used up, so the answer holds only the country and the network. Full answers resume at 00:00 UTC.');
+            return GeoIP::setError('internetdata', 'The daily allowance is used up, so the answer holds only the country and the network. Full answers resume when the allowance resets.');
         }
 
-        // Only the daily limit of a server without a key is answered without Retry-After.
-        if ($response->getStatusCode() === 429 && !$response->hasHeader('Retry-After')) {
+        // Only the daily limit of a server without a key is answered without
+        // Retry-After. With a key, a 429 keeps the few minutes the base class
+        // has paused for already.
+        if ($response->getStatusCode() === 429 && !$response->hasHeader('Retry-After') && $this->apiKey() === null) {
             GeoIP::pause('internetdata', $this->secondsUntilNextUtcDay());
         }
 
@@ -160,24 +163,9 @@ class InternetData extends BaseGeoService
 
     private function secondsUntilNextUtcDay(): int
     {
-        return Carbon::now('UTC')->addDay()->startOfDay()->getTimestamp() - Carbon::now()->getTimestamp();
-    }
+        $now = Carbon::now('UTC');
 
-    /**
-     * "private range" or "reserved range", the wording IP-API uses, or null
-     * for a public address and for anything that is not an address.
-     */
-    private function reservedRange(string $ip): ?string
-    {
-        if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
-            return null;
-        }
-
-        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false) {
-            return null;
-        }
-
-        return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE) === false ? 'private range' : 'reserved range';
+        return max(1, $now->copy()->addDay()->startOfDay()->getTimestamp() - $now->getTimestamp());
     }
 
     /**
