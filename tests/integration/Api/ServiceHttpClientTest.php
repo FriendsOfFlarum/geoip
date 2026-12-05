@@ -75,6 +75,11 @@ class ServiceHttpClientTest extends TestCase
     {
         $this->assertCount(1, $fake->history);
         $this->assertStringContainsString(rawurlencode(self::KEY), (string) $fake->history[0]['request']->getUri());
+        $this->assertNoRecordHasKey($handler);
+    }
+
+    private function assertNoRecordHasKey(TestHandler $handler): void
+    {
         $this->assertNotEmpty($handler->getRecords(), 'Expected the failed lookup to be logged');
 
         foreach ($handler->getRecords() as $record) {
@@ -101,6 +106,21 @@ class ServiceHttpClientTest extends TestCase
         $service->get('8.8.8.8');
 
         $this->assertKeyNotLogged($handler, $fake);
+    }
+
+    #[Test]
+    public function a_failed_lookup_does_not_log_a_key_sent_in_a_header()
+    {
+        $handler = new TestHandler();
+        $service = $this->makeService(Services\InternetData::class, 'internetdata', $handler);
+        $fake = FakeHttp::attach($service, [new Response(500, [], '{"error":"Internal error"}')]);
+
+        $service->get('8.8.8.8');
+
+        $this->assertCount(1, $fake->history);
+        $this->assertSame('Bearer '.self::KEY, $fake->history[0]['request']->getHeaderLine('Authorization'));
+        $this->assertStringNotContainsString(rawurlencode(self::KEY), (string) $fake->history[0]['request']->getUri());
+        $this->assertNoRecordHasKey($handler);
     }
 
     #[Test]

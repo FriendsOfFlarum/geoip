@@ -1,0 +1,53 @@
+<?php
+
+/*
+ * This file is part of fof/geoip.
+ *
+ * Copyright (c) FriendsOfFlarum.
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+namespace FoF\GeoIP\Util;
+
+class ReservedRange
+{
+    /**
+     * An IPv4-mapped address (::ffff:8.8.8.8) is classified by the IPv4 address
+     * it carries: PHP counts the whole ::ffff:0:0/96 block as reserved, which
+     * would make every client look reserved on a server that reports them in
+     * this form.
+     */
+    public static function of(string $ip): ?string
+    {
+        if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
+            return null;
+        }
+
+        $ip = self::unmap($ip);
+
+        // Public, routable addresses are neither private nor reserved.
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false) {
+            return null;
+        }
+
+        return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE) === false ? 'private range' : 'reserved range';
+    }
+
+    /**
+     * The IPv4 address inside an IPv4-mapped IPv6 address, in any spelling of
+     * it (::ffff:8.8.8.8, ::ffff:808:808), or the address as given for any
+     * other value.
+     */
+    public static function unmap(string $ip): string
+    {
+        $packed = filter_var($ip, FILTER_VALIDATE_IP) === false ? false : inet_pton($ip);
+
+        if ($packed === false || strlen($packed) !== 16 || !str_starts_with($packed, str_repeat("\0", 10)."\xff\xff")) {
+            return $ip;
+        }
+
+        return inet_ntop(substr($packed, 12)) ?: $ip;
+    }
+}
