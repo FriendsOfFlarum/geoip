@@ -137,6 +137,26 @@ class MaxMindDbTest extends TestCase
         $this->assertSame('8.8.8.8', $response->getIP());
     }
 
+    /**
+     * The fixture, like a database built without the ::ffff: alias, holds no
+     * record at ::ffff:8.8.8.8 itself, only at 8.8.8.8.
+     */
+    #[Test]
+    public function an_ipv4_mapped_address_is_read_with_the_ipv4_address_it_carries(): void
+    {
+        $driver = $this->driver(['country' => $this->countryDb()]);
+
+        foreach (['::ffff:8.8.8.8', '::ffff:808:808'] as $ip) {
+            $response = $driver->get($ip);
+
+            $this->assertNotNull($response, $ip);
+            $this->assertSame('US', $response->getCountryCode());
+            $this->assertSame($ip, $response->getIP());
+        }
+
+        $this->assertNull($driver->get('::ffff:1.1.1.1'));
+    }
+
     #[Test]
     public function it_resolves_ipv6(): void
     {

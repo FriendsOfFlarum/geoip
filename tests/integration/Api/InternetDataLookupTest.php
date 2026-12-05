@@ -92,11 +92,6 @@ class InternetDataLookupTest extends TestCase
         return '{"ip":"146.70.116.130","is_bogon":false,"location":{"continent":"EU","continent_name":"Europe","country":"AT","country_name":"Austria","timezone":"Europe/Vienna","region":"Vienna","region_code":"AT-9","city":"Vienna","postal_code":"1230","latitude":48.20849,"longitude":16.37208},"asn":{"asn":9009,"name":"M247 Europe SRL","domain":"m247global.com","prefix":"146.70.116.0/24","country":"RO","type":"hosting"},"company":{"name":"M247 LTD Vienna Infrastructure","domain":"m247.ro","type":"hosting","country":"AT"}}';
     }
 
-    private function capped(): string
-    {
-        return '{"ip":"146.70.116.130","is_bogon":false,"cap_reached":true,"location":{"continent":"EU","continent_name":"Europe","country":"AT","country_name":"Austria","timezone":"Europe/Vienna"},"asn":{"asn":9009,"name":"M247 Europe SRL","domain":"m247global.com","prefix":"146.70.116.0/24","country":"RO"}}';
-    }
-
     #[Test]
     public function a_lookup_without_a_key_sends_no_credentials(): void
     {
@@ -157,7 +152,7 @@ class InternetDataLookupTest extends TestCase
     #[Test]
     public function an_ipv4_mapped_public_address_is_looked_up_with_the_full_address(): void
     {
-        $fake = $this->fakeService([new Response(200, [], str_replace('"ip":"8.8.8.8"', '"ip":"::ffff:8.8.8.8"', $this->keyless()))]);
+        $fake = $this->fakeService([new Response(200, [], $this->keyless())]);
 
         $info = $this->lookUp('::ffff:8.8.8.8');
 
@@ -184,13 +179,13 @@ class InternetDataLookupTest extends TestCase
     #[Test]
     public function a_failed_lookup_is_not_stored_as_the_address_record(): void
     {
-        $this->fakeService([new Response(429, [], '{"error":"quota exceeded"}')]);
+        $this->fakeService([new Response(429, ['Retry-After' => '2'], '{"error":"rate limit exceeded"}')]);
 
         $info = $this->lookUp('8.8.8.8');
 
         $this->assertFalse($info->exists);
         $this->assertNull(IPInfo::query()->where('address', '8.8.8.8')->first());
-        $this->assertSame('quota exceeded', $this->storedError());
+        $this->assertSame('rate limit exceeded', $this->storedError());
     }
 
     #[Test]
@@ -205,50 +200,7 @@ class InternetDataLookupTest extends TestCase
     }
 
     #[Test]
-    public function a_capped_answer_is_not_stored(): void
-    {
-        $this->fakeService([new Response(200, [], $this->capped())], 'abc123');
-
-        $info = $this->lookUp('146.70.116.130');
-
-        $this->assertFalse($info->exists);
-        $this->assertNull(IPInfo::query()->find('146.70.116.130'));
-        $this->assertStringContainsString('daily allowance', $this->storedError());
-    }
-
-    #[Test]
-    public function a_capped_refresh_keeps_the_stored_details(): void
-    {
-        $this->fakeService([new Response(200, [], $this->capped())], 'abc123');
-        IPInfo::query()->create(['address' => '146.70.116.130', 'country_code' => 'AT', 'city' => 'Vienna', 'latitude' => '48.20849', 'data_provider' => 'test']);
-
-        $this->lookUp('146.70.116.130', refresh: true);
-
-        $stored = IPInfo::query()->find('146.70.116.130');
-        $this->assertSame('Vienna', $stored->city);
-        $this->assertSame('48.20849', $stored->latitude);
-    }
-
-    #[Test]
-    public function lookups_wait_for_the_next_day_once_a_key_is_capped(): void
-    {
-        Carbon::setTestNow(Carbon::parse('2026-12-03 22:00:00', 'UTC'));
-        $fake = $this->fakeService([new Response(200, [], $this->capped()), new Response(200, [], $this->keyed())], 'abc123');
-
-        $this->lookUp('146.70.116.130');
-        $this->lookUp('146.70.116.131');
-        $this->assertCount(1, $fake->history);
-        $this->assertTrue(GeoIP::isPaused('internetdata'));
-
-        Carbon::setTestNow(Carbon::parse('2026-12-03 23:59:00', 'UTC'));
-        $this->assertTrue(GeoIP::isPaused('internetdata'));
-
-        Carbon::setTestNow(Carbon::parse('2026-12-04 00:00:01', 'UTC'));
-        $this->assertFalse(GeoIP::isPaused('internetdata'));
-    }
-
-    #[Test]
-    public function the_daily_limit_of_a_keyless_server_pauses_lookups_until_the_next_utc_day(): void
+    public function a_used_quota_without_a_key_pauses_lookups_until_the_next_utc_day(): void
     {
         Carbon::setTestNow(Carbon::parse('2026-12-03 18:00:00', 'UTC'));
         $fake = $this->fakeService([new Response(429, [], '{"error":"quota exceeded"}'), new Response(200, [], $this->keyless())]);
@@ -256,6 +208,8 @@ class InternetDataLookupTest extends TestCase
         $this->lookUp('8.8.8.8');
         $this->lookUp('1.1.1.1');
         $this->assertCount(1, $fake->history);
+        $this->assertStringContainsString('quota is used up', $this->storedError());
+        $this->assertStringContainsString('resume when it resets or the plan changes', $this->storedError());
 
         Carbon::setTestNow(Carbon::parse('2026-12-03 23:59:00', 'UTC'));
         $this->assertTrue(GeoIP::isPaused('internetdata'));
@@ -265,23 +219,42 @@ class InternetDataLookupTest extends TestCase
     }
 
     #[Test]
-    public function a_429_without_retry_after_pauses_a_keyed_server_for_the_usual_few_minutes(): void
+    public function a_used_quota_with_a_key_pauses_lookups_until_the_next_utc_day(): void
     {
         Carbon::setTestNow(Carbon::parse('2026-12-03 18:00:00', 'UTC'));
-        $this->fakeService([new Response(429, [], '{"error":"rate limited"}')], 'abc123');
+        $fake = $this->fakeService([new Response(429, [], '{"error":"this organization\'s quota is used until it resets"}'), new Response(200, [], $this->keyed())], 'abc123');
+
+        $this->lookUp('146.70.116.130');
+        $this->lookUp('146.70.116.131');
+        $this->assertCount(1, $fake->history);
+        $this->assertStringContainsString('quota is used up', $this->storedError());
+
+        Carbon::setTestNow(Carbon::parse('2026-12-03 23:59:00', 'UTC'));
+        $this->assertTrue(GeoIP::isPaused('internetdata'));
+
+        Carbon::setTestNow(Carbon::parse('2026-12-04 00:00:01', 'UTC'));
+        $this->assertFalse(GeoIP::isPaused('internetdata'));
+    }
+
+    #[Test]
+    public function a_burst_limit_with_retry_after_pauses_a_keyless_server_for_the_usual_few_minutes(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-03 18:00:00', 'UTC'));
+        $this->fakeService([new Response(429, ['Retry-After' => '2'], '{"error":"rate limit exceeded"}')]);
 
         $this->lookUp('8.8.8.8');
         $this->assertTrue(GeoIP::isPaused('internetdata'));
+        $this->assertSame('rate limit exceeded', $this->storedError());
 
         Carbon::setTestNow(Carbon::parse('2026-12-03 18:06:00', 'UTC'));
         $this->assertFalse(GeoIP::isPaused('internetdata'));
     }
 
     #[Test]
-    public function a_burst_limit_with_retry_after_pauses_for_the_usual_few_minutes(): void
+    public function a_burst_limit_with_retry_after_pauses_a_keyed_server_for_the_usual_few_minutes(): void
     {
         Carbon::setTestNow(Carbon::parse('2026-12-03 18:00:00', 'UTC'));
-        $this->fakeService([new Response(429, ['Retry-After' => '2'], '{"error":"rate limited"}')], 'abc123');
+        $this->fakeService([new Response(429, ['Retry-After' => '2'], '{"error":"rate limit exceeded"}')], 'abc123');
 
         $this->lookUp('8.8.8.8');
         $this->assertTrue(GeoIP::isPaused('internetdata'));

@@ -31,7 +31,7 @@ GeoIP supports multiple lookup services, each with different features, rate limi
 | IP Location | `iplocation` | — | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
 | InternetData | `internetdata` | Optional | ✅ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ✅ | ❌ | ❌ |
 
-⚠️ Postal codes are available from MaxMind's City databases but **not** from DB-IP's Lite editions. InternetData returns city, region, postal code, coordinates and the organization only with an API key.
+⚠️ Postal codes are available from MaxMind's City databases but **not** from DB-IP's Lite editions. InternetData returns city, region, postal code, coordinates and the organization only with a paid API key.
 
 #### Offline databases — MaxMind / DB-IP (`maxmind`)
 
@@ -134,11 +134,10 @@ If you cannot write to `/usr/share/GeoIP` — shared hosting, or a container run
 #### InternetData (`internetdata`)
 
 - **Service**: [https://internetdata.io](https://internetdata.io)
-- **Requirements**: none. Without a key a server has a daily allowance, after which the API answers `429` until the next UTC day, and GeoIP stops asking until then. A key from [https://app.internetdata.io](https://app.internetdata.io) lifts it. The numbers are in the [rate limits](https://docs.internetdata.io/api/rate-limits).
+- **Requirements**: none. A key from [https://app.internetdata.io](https://app.internetdata.io) is optional. A used quota is refused with a `429` until it resets, and GeoIP stops asking until the next UTC day. See the [rate limits](https://docs.internetdata.io/api/rate-limits).
 - Without a key, country and network (ASN number and name). A paid key adds the organization (the company that holds the network), city, region, postal code and coordinates.
-- Addresses saved without a key keep only the country and network, as stored records aren't looked up again. After you add a key, `php flarum fof:geoip:lookup --force` fills them in.
-- Past a key's own daily allowance the API answers with country and network only. GeoIP doesn't store those answers, and tries again the next UTC day.
-- Private and reserved addresses are recognized locally, so they never use the allowance.
+- Addresses saved without a paid key keep only the country and network, as stored records aren't looked up again. `php flarum fof:geoip:lookup --force` fills them in, but it needs a paid key and enough quota for all of the forum's stored addresses: it starts from the top on every run, so on a forum with more addresses than its quota allows it stops partway and can't resume.
+- Private and reserved addresses are recognized locally, so they never use quota.
 - Showing the country it returns on your forum, flags on posts to guests included, is fine on any plan, keyless too: that's the forum using the answer, not redistributing it.
 - [Terms](https://internetdata.io/terms) and [privacy](https://internetdata.io/privacy).
 

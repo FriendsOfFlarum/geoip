@@ -112,8 +112,12 @@ class MaxMindDb implements OfflineServiceInterface
 
         $records = [];
 
+        // Databases built without the ::ffff: alias hold no record for an
+        // IPv4-mapped address, so they are read with the IPv4 address it carries.
+        $lookup = ReservedRange::unmap($ip);
+
         foreach ($this->readers as $kind => $reader) {
-            $record = $this->read($reader, $kind, $ip);
+            $record = $this->read($reader, $kind, $lookup);
 
             if ($record !== null) {
                 $records[$kind] = $record;

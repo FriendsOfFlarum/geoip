@@ -83,7 +83,7 @@ class ServiceErrorHandlingTest extends TestCase
             'ipdata nested'    => [Services\IPData::class, 'ipdata', 403, '{"message":{"detail":"Quota exceeded"}}', 'Quota exceeded'],
             'iplocation 200'   => [Services\IPLocation::class, 'iplocation', 200, '{"ip":"x","response_code":"400","response_message":"Error: Invalid IP Address"}', 'Invalid IP Address'],
             'ipinfo-lite 502'  => [Services\IPInfoLite::class, 'ipinfo-lite', 502, '<html>Bad Gateway</html>', '502'],
-            'internetdata 429' => [Services\InternetData::class, 'internetdata', 429, '{"error":"quota exceeded"}', 'quota exceeded'],
+            'internetdata 429' => [Services\InternetData::class, 'internetdata', 429, '{"error":"quota exceeded"}', 'The quota is used up'],
             'internetdata 400' => [Services\InternetData::class, 'internetdata', 400, '{"error":"not a valid IP address, AS number or domain"}', 'not a valid IP address'],
             'internetdata 200' => [Services\InternetData::class, 'internetdata', 200, '{"error":"temporarily unavailable"}', 'temporarily unavailable'],
         ];

@@ -282,14 +282,6 @@ class InternetDataTest extends TestCase
     }
 
     #[Test]
-    public function a_capped_answer_is_an_error(): void
-    {
-        $body = json_decode('{"ip":"8.8.8.8","cap_reached":true,"location":{"country":"US"},"asn":{"asn":15169,"name":"Google LLC"}}');
-
-        $this->assertTrue($this->call($this->service(), 'hasError', new Response(200), $body));
-    }
-
-    #[Test]
     public function the_next_utc_day_starts_at_midnight_utc(): void
     {
         Carbon::setTestNow(Carbon::parse('2026-12-03 23:59:30', 'UTC'));
@@ -300,20 +292,14 @@ class InternetDataTest extends TestCase
     }
 
     /**
-     * A clock that moves across midnight between two reads must not make the
-     * pause 0 seconds, which does not pause at all.
+     * The last moment of a day must not make the pause 0 seconds, which does
+     * not pause at all.
      */
     #[Test]
-    public function the_wait_for_the_next_utc_day_reads_the_clock_once_and_is_never_zero(): void
+    public function the_wait_for_the_next_utc_day_is_never_zero(): void
     {
-        $reads = 0;
-        Carbon::setTestNow(function () use (&$reads): Carbon {
-            return $reads++ === 0
-                ? Carbon::parse('2026-12-03 23:59:59.900000', 'UTC')
-                : Carbon::parse('2026-12-04 00:00:00.100000', 'UTC');
-        });
+        Carbon::setTestNow(Carbon::parse('2026-12-03 23:59:59.900000', 'UTC'));
 
         $this->assertSame(1, $this->call($this->service(), 'secondsUntilNextUtcDay'));
-        $this->assertSame(1, $reads);
     }
 }

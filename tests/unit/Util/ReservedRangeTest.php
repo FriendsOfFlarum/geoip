@@ -25,6 +25,31 @@ class ReservedRangeTest extends TestCase
         $this->assertSame($range, ReservedRange::of($ip));
     }
 
+    #[Test]
+    #[DataProvider('unmapped')]
+    public function an_ipv4_mapped_address_is_unmapped_to_the_ipv4_address_it_carries(string $ip, string $expected)
+    {
+        $this->assertSame($expected, ReservedRange::unmap($ip));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function unmapped(): array
+    {
+        return [
+            'mapped'               => ['::ffff:8.8.8.8', '8.8.8.8'],
+            'mapped in hex'        => ['::ffff:808:808', '8.8.8.8'],
+            'mapped, long form'    => ['0:0:0:0:0:FFFF:8.8.8.8', '8.8.8.8'],
+            'mapped private'       => ['::ffff:10.0.0.1', '10.0.0.1'],
+            'public v4'            => ['8.8.8.8', '8.8.8.8'],
+            'public v6'            => ['2001:4860:4860::8888', '2001:4860:4860::8888'],
+            'v4-compatible'        => ['::8.8.8.8', '::8.8.8.8'],
+            'not an address'       => ['example.com', 'example.com'],
+            'empty'                => ['', ''],
+        ];
+    }
+
     /**
      * @return array<string, array{string, string|null}>
      */

@@ -24,8 +24,8 @@ class InternetData extends BaseGeoService
 
     /**
      * Answers without a key: the country, and the ASN number and name. A key
-     * is optional and adds the company that holds the network, the city, the
-     * region, the postal code and the coordinates.
+     * is optional, and a paid key adds the company that holds the network, the
+     * city, the region, the postal code and the coordinates.
      */
     protected function requiresApiKey(): bool
     {
@@ -50,7 +50,7 @@ class InternetData extends BaseGeoService
 
     /**
      * Private and reserved addresses are answered here, so they spend none of
-     * the daily allowance.
+     * the quota.
      */
     public function get(string $ip): ?ServiceResponse
     {
@@ -108,8 +108,8 @@ class InternetData extends BaseGeoService
         $company = $body->company ?? null;
         $asName = $this->text($asn->name ?? null);
 
-        // The fields below the country are only present with a key, so each is
-        // read as optional.
+        // The fields below the country are only present with a paid key, so
+        // each is read as optional.
         return (new ServiceResponse($this->host))
             ->setIP($body->ip)
             ->setCountryCode($this->text($location->country ?? null))
@@ -131,20 +131,14 @@ class InternetData extends BaseGeoService
 
     protected function handleError(ResponseInterface $response, object $body): ?ServiceResponse
     {
-        // A capped answer holds only the basics, and storing it would stop the
-        // address from ever being looked up in full. The cap holds for every
-        // address, so lookups wait for the next day.
-        if (($body->cap_reached ?? false) === true) {
+        // A 429 without Retry-After means the quota is used up, which holds
+        // until it resets, so the few minutes the base class has paused for
+        // would only repeat a failing request and its logged error. A 429
+        // with Retry-After is a burst, and keeps those few minutes.
+        if ($response->getStatusCode() === 429 && !$response->hasHeader('Retry-After')) {
             GeoIP::pause('internetdata', $this->secondsUntilNextUtcDay());
 
-            return GeoIP::setError('internetdata', 'The daily allowance is used up, so the answer holds only the country and the network. Full answers resume when the allowance resets.');
-        }
-
-        // Only the daily limit of a server without a key is answered without
-        // Retry-After. With a key, a 429 keeps the few minutes the base class
-        // has paused for already.
-        if ($response->getStatusCode() === 429 && !$response->hasHeader('Retry-After') && $this->apiKey() === null) {
-            GeoIP::pause('internetdata', $this->secondsUntilNextUtcDay());
+            return GeoIP::setError('internetdata', 'The quota is used up. Lookups resume when it resets or the plan changes.');
         }
 
         $error = $body->error ?? null;
@@ -154,7 +148,7 @@ class InternetData extends BaseGeoService
 
     protected function hasError(ResponseInterface $response, object $body): bool
     {
-        return isset($body->error) || !is_string($body->ip ?? null) || ($body->cap_reached ?? false) === true;
+        return isset($body->error) || !is_string($body->ip ?? null);
     }
 
     protected function updateRateLimitsFromResponse(ResponseInterface $response, string $requestType = 'single'): void
@@ -165,7 +159,7 @@ class InternetData extends BaseGeoService
     {
         $now = Carbon::now('UTC');
 
-        return max(1, $now->copy()->addDay()->startOfDay()->getTimestamp() - $now->getTimestamp());
+        return $now->copy()->addDay()->startOfDay()->getTimestamp() - $now->getTimestamp();
     }
 
     /**
