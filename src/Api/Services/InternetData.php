@@ -23,18 +23,18 @@ class InternetData extends BaseGeoService
     protected string $settingPrefix = 'fof-geoip.services.internetdata';
 
     /**
-     * Answers without a key: the country, and the ASN number and name. A key
-     * is optional, and a paid key adds the company that holds the network, the
-     * city, the region, the postal code and the coordinates.
+     * A free key answers the country, and the ASN number and name. A paid key
+     * adds the company that holds the network, the city, the region, the postal
+     * code and the coordinates.
      */
     protected function requiresApiKey(): bool
     {
-        return false;
+        return true;
     }
 
     /**
      * The access key field is declared here rather than derived from
-     * requiresApiKey(), since the key is optional.
+     * requiresApiKey(), to carry its help text.
      */
     public function settings(): array
     {
@@ -43,7 +43,7 @@ class InternetData extends BaseGeoService
                 'type'     => 'text',
                 'label'    => 'fof-geoip.admin.settings.access_key_label',
                 'help'     => 'fof-geoip.admin.settings.service_internetdata_access_key_help',
-                'required' => false,
+                'required' => true,
             ],
         ];
     }

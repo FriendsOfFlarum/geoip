@@ -45,7 +45,7 @@ class InternetDataLookupTest extends TestCase
     /**
      * @param Response[] $responses
      */
-    private function fakeService(array $responses, ?string $key = null): FakeHttp
+    private function fakeService(array $responses, ?string $key = 'free-key'): FakeHttp
     {
         $this->setting('fof-geoip.service', 'internetdata');
 
@@ -77,9 +77,9 @@ class InternetDataLookupTest extends TestCase
     }
 
     /**
-     * `GET /8.8.8.8` with no key.
+     * `GET /8.8.8.8` with a free key.
      */
-    private function keyless(): string
+    private function freeKey(): string
     {
         return '{"ip":"8.8.8.8","is_bogon":false,"is_tor":false,"is_relay":false,"is_anycast":true,"location":{"continent":"NA","continent_name":"North America","country":"US","country_name":"United States","timezone":"America/Los_Angeles","currency_code":"USD","currency_name":"Dollar","currency_symbol":"$","flag_emoji":"🇺🇸","flag_unicode":"U+1F1FA U+1F1F8"},"tor":{},"relay":{},"asn":{"asn":15169,"name":"Google LLC","domain":"google.com","prefix":"8.8.8.0/24","country":"US","rpki_status":"valid"},"hostname":"dns.google"}';
     }
@@ -93,9 +93,18 @@ class InternetDataLookupTest extends TestCase
     }
 
     #[Test]
-    public function a_lookup_without_a_key_sends_no_credentials(): void
+    public function a_lookup_without_a_key_is_not_sent(): void
     {
-        $fake = $this->fakeService([new Response(200, [], $this->keyless())]);
+        $fake = $this->fakeService([new Response(200, [], $this->freeKey())], null);
+
+        $this->assertNull($this->service()->get('8.8.8.8'));
+        $this->assertCount(0, $fake->history);
+    }
+
+    #[Test]
+    public function a_free_key_answers_the_country_and_the_network(): void
+    {
+        $fake = $this->fakeService([new Response(200, [], $this->freeKey())]);
 
         $response = $this->service()->get('8.8.8.8');
 
@@ -106,7 +115,7 @@ class InternetDataLookupTest extends TestCase
         $request = $fake->history[0]['request'];
         $this->assertSame('/8.8.8.8', $request->getUri()->getPath());
         $this->assertSame('api.internetdata.io', $request->getUri()->getHost());
-        $this->assertFalse($request->hasHeader('Authorization'));
+        $this->assertSame('Bearer free-key', $request->getHeaderLine('Authorization'));
     }
 
     #[Test]
@@ -152,7 +161,7 @@ class InternetDataLookupTest extends TestCase
     #[Test]
     public function an_ipv4_mapped_public_address_is_looked_up_with_the_full_address(): void
     {
-        $fake = $this->fakeService([new Response(200, [], $this->keyless())]);
+        $fake = $this->fakeService([new Response(200, [], $this->freeKey())]);
 
         $info = $this->lookUp('::ffff:8.8.8.8');
 
@@ -200,25 +209,6 @@ class InternetDataLookupTest extends TestCase
     }
 
     #[Test]
-    public function a_used_quota_without_a_key_pauses_lookups_until_the_next_utc_day(): void
-    {
-        Carbon::setTestNow(Carbon::parse('2026-12-03 18:00:00', 'UTC'));
-        $fake = $this->fakeService([new Response(429, [], '{"error":"quota exceeded"}'), new Response(200, [], $this->keyless())]);
-
-        $this->lookUp('8.8.8.8');
-        $this->lookUp('1.1.1.1');
-        $this->assertCount(1, $fake->history);
-        $this->assertStringContainsString('quota is used up (quota exceeded)', $this->storedError());
-        $this->assertStringContainsString('Lookups resume at 00:00 UTC, or when the GeoIP settings are saved.', $this->storedError());
-
-        Carbon::setTestNow(Carbon::parse('2026-12-03 23:59:00', 'UTC'));
-        $this->assertTrue(GeoIP::isPaused('internetdata'));
-
-        Carbon::setTestNow(Carbon::parse('2026-12-04 00:00:01', 'UTC'));
-        $this->assertFalse(GeoIP::isPaused('internetdata'));
-    }
-
-    #[Test]
     public function a_used_quota_with_a_key_pauses_lookups_until_the_next_utc_day(): void
     {
         Carbon::setTestNow(Carbon::parse('2026-12-03 18:00:00', 'UTC'));
@@ -227,26 +217,13 @@ class InternetDataLookupTest extends TestCase
         $this->lookUp('146.70.116.130');
         $this->lookUp('146.70.116.131');
         $this->assertCount(1, $fake->history);
-        $this->assertStringContainsString('quota is used up', $this->storedError());
+        $this->assertStringContainsString("quota is used up (this organization's quota is used until it resets)", $this->storedError());
+        $this->assertStringContainsString('Lookups resume at 00:00 UTC, or when the GeoIP settings are saved.', $this->storedError());
 
         Carbon::setTestNow(Carbon::parse('2026-12-03 23:59:00', 'UTC'));
         $this->assertTrue(GeoIP::isPaused('internetdata'));
 
         Carbon::setTestNow(Carbon::parse('2026-12-04 00:00:01', 'UTC'));
-        $this->assertFalse(GeoIP::isPaused('internetdata'));
-    }
-
-    #[Test]
-    public function a_burst_limit_with_retry_after_pauses_a_keyless_server_for_the_usual_few_minutes(): void
-    {
-        Carbon::setTestNow(Carbon::parse('2026-12-03 18:00:00', 'UTC'));
-        $this->fakeService([new Response(429, ['Retry-After' => '2'], '{"error":"rate limit exceeded"}')]);
-
-        $this->lookUp('8.8.8.8');
-        $this->assertTrue(GeoIP::isPaused('internetdata'));
-        $this->assertSame('rate limit exceeded', $this->storedError());
-
-        Carbon::setTestNow(Carbon::parse('2026-12-03 18:06:00', 'UTC'));
         $this->assertFalse(GeoIP::isPaused('internetdata'));
     }
 
@@ -258,6 +235,7 @@ class InternetDataLookupTest extends TestCase
 
         $this->lookUp('8.8.8.8');
         $this->assertTrue(GeoIP::isPaused('internetdata'));
+        $this->assertSame('rate limit exceeded', $this->storedError());
 
         Carbon::setTestNow(Carbon::parse('2026-12-03 18:06:00', 'UTC'));
         $this->assertFalse(GeoIP::isPaused('internetdata'));

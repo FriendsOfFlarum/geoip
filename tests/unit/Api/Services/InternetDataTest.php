@@ -232,13 +232,13 @@ class InternetDataTest extends TestCase
     }
 
     #[Test]
-    public function a_key_is_optional_and_declared_as_such(): void
+    public function a_key_is_required_and_declared_as_such(): void
     {
         $settings = $this->service()->settings();
 
         $this->assertArrayHasKey('fof-geoip.services.internetdata.access_key', $settings);
-        $this->assertFalse($settings['fof-geoip.services.internetdata.access_key']['required']);
-        $this->assertFalse($this->call($this->service(), 'requiresApiKey'));
+        $this->assertTrue($settings['fof-geoip.services.internetdata.access_key']['required']);
+        $this->assertTrue($this->call($this->service(), 'requiresApiKey'));
     }
 
     #[Test]
