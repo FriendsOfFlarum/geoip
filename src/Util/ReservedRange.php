@@ -48,6 +48,6 @@ class ReservedRange
             return $ip;
         }
 
-        return inet_ntop(substr($packed, 12)) ?: $ip;
+        return (string) inet_ntop(substr($packed, 12));
     }
 }

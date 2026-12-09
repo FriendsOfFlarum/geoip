@@ -137,8 +137,9 @@ class InternetData extends BaseGeoService
         // with Retry-After is a burst, and keeps those few minutes.
         if ($response->getStatusCode() === 429 && !$response->hasHeader('Retry-After')) {
             GeoIP::pause('internetdata', $this->secondsUntilNextUtcDay());
+            $reason = is_string($body->error ?? null) ? " ({$body->error})" : '';
 
-            return GeoIP::setError('internetdata', 'The quota is used up. Lookups resume when it resets or the plan changes.');
+            return GeoIP::setError('internetdata', "The quota is used up{$reason}. Lookups resume at 00:00 UTC, or when the GeoIP settings are saved.");
         }
 
         $error = $body->error ?? null;

@@ -208,8 +208,8 @@ class InternetDataLookupTest extends TestCase
         $this->lookUp('8.8.8.8');
         $this->lookUp('1.1.1.1');
         $this->assertCount(1, $fake->history);
-        $this->assertStringContainsString('quota is used up', $this->storedError());
-        $this->assertStringContainsString('resume when it resets or the plan changes', $this->storedError());
+        $this->assertStringContainsString('quota is used up (quota exceeded)', $this->storedError());
+        $this->assertStringContainsString('Lookups resume at 00:00 UTC, or when the GeoIP settings are saved.', $this->storedError());
 
         Carbon::setTestNow(Carbon::parse('2026-12-03 23:59:00', 'UTC'));
         $this->assertTrue(GeoIP::isPaused('internetdata'));
