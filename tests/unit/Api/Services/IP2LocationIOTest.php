@@ -72,4 +72,69 @@ class IP2LocationIOTest extends TestCase
         $this->assertTrue($this->call($this->service(), 'hasError', $response, json_decode('{"error":{"error_code":10001,"error_message":"Invalid IP address."}}')));
         $this->assertFalse($this->call($this->service(), 'hasError', $response, json_decode('{"ip":"8.8.8.8","country_code":"US"}')));
     }
+
+    /**
+     * The Plus plan answer from the documentation, trimmed to what is read.
+     */
+    #[Test]
+    public function the_isp_is_preferred_over_the_network_name_when_sent(): void
+    {
+        $body = json_decode('{"ip":"8.8.8.8","country_code":"US","asn":"15169","as":"Google LLC","isp":"Google Fiber Inc."}');
+
+        $response = $this->call($this->service(), 'parseResponse', $body);
+
+        $this->assertSame('Google Fiber Inc.', $response->getIsp());
+        $this->assertSame('Google LLC', $response->getOrganization());
+        $this->assertSame('AS15169 Google LLC', $response->getAs());
+    }
+
+    /**
+     * The Security plan answer from the documentation: `as` stays a string,
+     * and the details come in `as_info`.
+     */
+    #[Test]
+    public function a_security_plan_answer_is_mapped(): void
+    {
+        $body = json_decode('{"ip":"8.8.8.8","country_code":"US","region_name":"California","city_name":"Mountain View","asn":"15169","as":"Google LLC","as_info":{"as_number":"15169","as_name":"Google LLC","as_domain":"google.com","as_usage_type":"DCH","as_cidr":"8.8.8.0/24"},"isp":"Google LLC","proxy":{"is_vpn":false}}');
+
+        $response = $this->call($this->service(), 'parseResponse', $body);
+
+        $this->assertSame('US', $response->getCountryCode());
+        $this->assertSame('Google LLC', $response->getIsp());
+        $this->assertSame('Google LLC', $response->getOrganization());
+        $this->assertSame('AS15169 Google LLC', $response->getAs());
+    }
+
+    #[Test]
+    public function an_object_in_place_of_the_network_name_does_not_fail_the_lookup(): void
+    {
+        $body = json_decode('{"ip":"8.8.8.8","country_code":"US","asn":"15169","as":{"number":"15169","name":"Google LLC"}}');
+
+        $response = $this->call($this->service(), 'parseResponse', $body);
+
+        $this->assertSame('US', $response->getCountryCode());
+        $this->assertSame('Google LLC', $response->getIsp());
+        $this->assertSame('AS15169 Google LLC', $response->getAs());
+
+        $body = json_decode('{"ip":"8.8.8.8","country_code":"US","asn":"15169","as":{"number":"15169"},"as_info":{"as_name":"Google LLC"}}');
+
+        $this->assertSame('Google LLC', $this->call($this->service(), 'parseResponse', $body)->getIsp());
+    }
+
+    #[Test]
+    public function insufficient_credits_fails_for_every_address(): void
+    {
+        $service = $this->service();
+
+        $this->assertTrue($this->call($service, 'failsForEveryAddress', 402));
+        $this->assertTrue($this->call($service, 'failsForEveryAddress', 401));
+        $this->assertFalse($this->call($service, 'failsForEveryAddress', 400));
+    }
+
+    #[Test]
+    public function its_saved_rows_are_kept_for_30_days(): void
+    {
+        $this->assertSame('https://api.ip2location.io', IP2LocationIO::savedDataProvider());
+        $this->assertSame(30, IP2LocationIO::retentionDays());
+    }
 }

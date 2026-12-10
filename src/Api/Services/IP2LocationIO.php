@@ -11,15 +11,33 @@
 
 namespace FoF\GeoIP\Api\Services;
 
+use Carbon\Carbon;
 use FoF\GeoIP\Api\GeoIP;
 use FoF\GeoIP\Api\ServiceResponse;
+use FoF\GeoIP\Concerns\ExpiresSavedResults;
 use FoF\GeoIP\Util\ReservedRange;
 use Psr\Http\Message\ResponseInterface;
 
-class IP2LocationIO extends BaseGeoService
+class IP2LocationIO extends BaseGeoService implements ExpiresSavedResults
 {
-    protected string $host = 'https://api.ip2location.io';
+    public const HOST = 'https://api.ip2location.io';
+
+    protected string $host = self::HOST;
     protected string $settingPrefix = 'fof-geoip.services.ip2locationio';
+
+    /**
+     * The terms of service allow API results to be kept for 30 days from the
+     * lookup, after which they must be purged or looked up again.
+     */
+    public static function savedDataProvider(): string
+    {
+        return self::HOST;
+    }
+
+    public static function retentionDays(): int
+    {
+        return 30;
+    }
 
     /**
      * Without a key the API answers 1,000 lookups a day per server address. A
@@ -99,7 +117,7 @@ class IP2LocationIO extends BaseGeoService
 
     protected function parseResponse(object $body): ServiceResponse
     {
-        $as = $this->text($body->as ?? null);
+        $as = $this->asName($body);
         $asn = $this->text($body->asn ?? null);
 
         return (new ServiceResponse($this->host))
@@ -110,9 +128,27 @@ class IP2LocationIO extends BaseGeoService
             ->setZipCode($this->text($body->zip_code ?? null))
             ->setLatitude($this->text($body->latitude ?? null))
             ->setLongitude($this->text($body->longitude ?? null))
-            ->setIsp($as)
+            // The Plus and Security plans send the ISP on its own; the other
+            // plans only name the network, which stands in for it.
+            ->setIsp($this->text($body->isp ?? null) ?? $as)
             ->setOrganization($as)
             ->setAs($asn === null ? null : trim("AS{$asn} {$as}"));
+    }
+
+    /**
+     * The documented `as` is a string on every plan, and the Security plan
+     * adds the details in a separate `as_info` object. An object in `as`
+     * itself is read for its name rather than failing the lookup.
+     */
+    private function asName(object $body): ?string
+    {
+        $as = $body->as ?? null;
+
+        if (is_object($as)) {
+            $as = $as->name ?? $as->as_name ?? null;
+        }
+
+        return $this->text($as) ?? $this->text($body->as_info->as_name ?? null);
     }
 
     protected function parseBatchResponse(array $body): array
@@ -124,8 +160,35 @@ class IP2LocationIO extends BaseGeoService
     protected function handleError(ResponseInterface $response, object $body): ?ServiceResponse
     {
         $message = $body->error->error_message ?? null;
+        $message = is_string($message) ? $message : json_encode($body);
 
-        return GeoIP::setError('ip2locationio', is_string($message) ? $message : json_encode($body));
+        // A used quota (error 10007) holds until it resets: at 00:00 UTC
+        // without a key, and at the next billing cycle for a Free plan key,
+        // whose date the API does not report. Either way, the few minutes the
+        // base class has paused for would only repeat a failing request and
+        // its logged error, so lookups wait until the next UTC day. For a key
+        // that means at most one failing request a day until the quota
+        // resets. A 429 with Retry-After is a burst, and keeps the short pause.
+        if ($response->getStatusCode() === 429 && !$response->hasHeader('Retry-After')) {
+            GeoIP::pause('ip2locationio', $this->secondsUntilNextUtcDay());
+
+            $resets = $this->apiKey() === null
+                ? 'Lookups resume at 00:00 UTC'
+                : 'A Free plan quota resets at the start of the next billing cycle. Lookups are tried again at 00:00 UTC';
+
+            return GeoIP::setError('ip2locationio', "The quota is used up ({$message}). {$resets}, or when the GeoIP settings are saved.");
+        }
+
+        return GeoIP::setError('ip2locationio', $message);
+    }
+
+    /**
+     * Insufficient credits (HTTP 402, error 10006) fails every address until
+     * the account is topped up, like a rejected key.
+     */
+    protected function failsForEveryAddress(int $status): bool
+    {
+        return $status === 402 || parent::failsForEveryAddress($status);
     }
 
     protected function hasError(ResponseInterface $response, object $body): bool
@@ -137,12 +200,19 @@ class IP2LocationIO extends BaseGeoService
     {
     }
 
+    private function secondsUntilNextUtcDay(): int
+    {
+        $now = Carbon::now('UTC');
+
+        return $now->copy()->addDay()->startOfDay()->getTimestamp() - $now->getTimestamp();
+    }
+
     /**
      * The API reports a field it has no value for as null, or as "-" on some
-     * plans.
+     * plans. Anything other than a scalar is not a value this reads.
      */
     private function text(mixed $value): ?string
     {
-        return $value === null || $value === '' || $value === '-' ? null : (string) $value;
+        return !is_scalar($value) || $value === '' || $value === '-' ? null : (string) $value;
     }
 }

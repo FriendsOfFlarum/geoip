@@ -11,6 +11,7 @@
 
 namespace FoF\GeoIP\Tests\integration\Api;
 
+use Carbon\Carbon;
 use Flarum\Settings\SettingsRepositoryInterface;
 use Flarum\Testing\integration\TestCase;
 use FoF\GeoIP\Api\GeoIP;
@@ -32,6 +33,13 @@ class IP2LocationIOLookupTest extends TestCase
 
         GeoIP::$forced = null;
         GeoIP::$configured = [];
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+
+        parent::tearDown();
     }
 
     /**
@@ -209,5 +217,78 @@ class IP2LocationIOLookupTest extends TestCase
 
         $this->assertFalse($info->exists);
         $this->assertNotNull($this->storedError());
+    }
+
+    #[Test]
+    public function insufficient_credits_pauses_lookups(): void
+    {
+        $fake = $this->fakeService([new Response(402, [], '{"error":{"error_code":10006,"error_message":"Insufficient credits."}}')], 'abc123');
+
+        $this->lookUp('8.8.8.8');
+        $this->lookUp('8.8.4.4');
+
+        $this->assertCount(1, $fake->history);
+        $this->assertSame('Insufficient credits.', $this->storedError());
+        $this->assertTrue(GeoIP::isPaused('ip2locationio'));
+    }
+
+    #[Test]
+    public function a_used_keyless_quota_pauses_lookups_until_the_next_utc_day(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-03 18:00:00', 'UTC'));
+        $fake = $this->fakeService([new Response(429, [], '{"error":{"error_code":10007,"error_message":"Daily quota exceeded"}}'), new Response(200, [], $this->keyless())]);
+
+        $this->lookUp('8.8.8.8');
+        $this->lookUp('8.8.4.4');
+
+        $this->assertCount(1, $fake->history);
+        $this->assertSame('The quota is used up (Daily quota exceeded). Lookups resume at 00:00 UTC, or when the GeoIP settings are saved.', $this->storedError());
+
+        Carbon::setTestNow(Carbon::parse('2026-12-03 23:59:00', 'UTC'));
+        $this->assertTrue(GeoIP::isPaused('ip2locationio'));
+
+        Carbon::setTestNow(Carbon::parse('2026-12-04 00:00:01', 'UTC'));
+        $this->assertFalse(GeoIP::isPaused('ip2locationio'));
+    }
+
+    #[Test]
+    public function a_used_free_plan_quota_is_tried_again_at_the_next_utc_day(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-03 18:00:00', 'UTC'));
+        $this->fakeService([new Response(429, [], '{"error":{"error_code":10007,"error_message":"Monthly quota exceeded"}}')], 'abc123');
+
+        $this->lookUp('8.8.8.8');
+
+        $this->assertStringContainsString('resets at the start of the next billing cycle', $this->storedError());
+        $this->assertStringContainsString('tried again at 00:00 UTC', $this->storedError());
+
+        Carbon::setTestNow(Carbon::parse('2026-12-03 23:59:00', 'UTC'));
+        $this->assertTrue(GeoIP::isPaused('ip2locationio'));
+    }
+
+    #[Test]
+    public function a_burst_limit_with_retry_after_keeps_the_usual_few_minutes(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-03 18:00:00', 'UTC'));
+        $this->fakeService([new Response(429, ['Retry-After' => '2'], '{"error":{"error_code":10007,"error_message":"Too many requests"}}')]);
+
+        $this->lookUp('8.8.8.8');
+        $this->assertTrue(GeoIP::isPaused('ip2locationio'));
+
+        Carbon::setTestNow(Carbon::parse('2026-12-03 18:06:00', 'UTC'));
+        $this->assertFalse(GeoIP::isPaused('ip2locationio'));
+    }
+
+    #[Test]
+    public function a_refresh_that_changes_nothing_still_records_when_it_was_looked_up(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-11-01 12:00:00', 'UTC'));
+        $this->fakeService([new Response(200, [], $this->keyless()), new Response(200, [], $this->keyless())]);
+        $this->lookUp('8.8.8.8');
+
+        Carbon::setTestNow(Carbon::parse('2026-12-03 12:00:00', 'UTC'));
+        $this->app()->getContainer()->make(Dispatcher::class)->dispatch(new FetchIPInfo('8.8.8.8', refresh: true));
+
+        $this->assertSame('2026-12-03 12:00:00', IPInfo::query()->find('8.8.8.8')->updated_at->toDateTimeString());
     }
 }
