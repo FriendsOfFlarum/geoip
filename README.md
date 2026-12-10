@@ -30,6 +30,7 @@ GeoIP supports multiple lookup services, each with different features, rate limi
 | IPInfo Lite | `ipinfo-lite` | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ |
 | IP Location | `iplocation` | — | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
 | InternetData | `internetdata` | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ✅ | ❌ | ❌ |
+| IP2Location.io | `ip2locationio` | optional | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
 
 ⚠️ Postal codes are available from MaxMind's City databases but **not** from DB-IP's Lite editions. InternetData returns city, region, postal code, coordinates and the organization only with a paid API key.
 
@@ -140,6 +141,14 @@ If you cannot write to `/usr/share/GeoIP` — shared hosting, or a container run
 - Private and reserved addresses are recognized locally, so they never use quota.
 - Showing the country it returns on your forum, flags on posts to guests included, is fine on any plan: that's the forum using the answer, not redistributing it.
 - [Terms](https://internetdata.io/terms) and [privacy](https://internetdata.io/privacy).
+
+#### IP2Location.io (`ip2locationio`)
+
+- **Service**: [https://www.ip2location.io](https://www.ip2location.io)
+- **Requirements**: none. Without a key, lookups are limited to 1,000 a day. A free key from [https://www.ip2location.io](https://www.ip2location.io) raises that to 50,000 a month.
+- Every plan returns the country, region, city, postal code, coordinates, ASN and network name.
+- The key is sent as a query parameter, as the API requires, and is redacted from logs and from the admin tester.
+- Private and reserved addresses are recognized locally, so they never use the allowance.
 
 ### Configuring in code
 

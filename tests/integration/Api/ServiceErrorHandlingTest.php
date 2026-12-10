@@ -86,6 +86,8 @@ class ServiceErrorHandlingTest extends TestCase
             'internetdata 429' => [Services\InternetData::class, 'internetdata', 429, '{"error":"quota exceeded"}', 'The quota is used up'],
             'internetdata 400' => [Services\InternetData::class, 'internetdata', 400, '{"error":"not a valid IP address, AS number or domain"}', 'not a valid IP address'],
             'internetdata 200' => [Services\InternetData::class, 'internetdata', 200, '{"error":"temporarily unavailable"}', 'temporarily unavailable'],
+            'ip2locationio 401' => [Services\IP2LocationIO::class, 'ip2locationio', 401, '{"error":{"error_code":10000,"error_message":"Invalid API key."}}', 'Invalid API key.'],
+            'ip2locationio 400' => [Services\IP2LocationIO::class, 'ip2locationio', 400, '{"error":{"error_code":10001,"error_message":"Invalid IP address."}}', 'Invalid IP address.'],
         ];
     }
 

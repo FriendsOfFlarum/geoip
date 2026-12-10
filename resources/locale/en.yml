@@ -33,6 +33,10 @@ fof-geoip:
       service_internetdata_description: Use <b>https://internetdata.io</b> to retrieve country and network data. A used quota is refused until it resets, and lookups wait until the next UTC day. A free key from <b>https://app.internetdata.io</b> is required, and a paid plan adds the organization, city, region, postal code and coordinates. See <b>https://docs.internetdata.io/api/rate-limits</b>.
       service_internetdata_access_key_help: A free key from app.internetdata.io looks up country and network data. A paid key adds the organization, city, region, postal code and coordinates.
 
+      service_ip2locationio_label: IP2Location.io
+      service_ip2locationio_description: Use <b>https://www.ip2location.io</b> to retrieve country, region, city, postal code, coordinates and network data over HTTPS. Works without a key for up to 1,000 lookups a day, and a free key raises that to 50,000 lookups a month.
+      service_ip2locationio_access_key_help: Optional. Without a key, lookups are limited to 1,000 a day. A free key from ip2location.io allows 50,000 a month with the same fields.
+
       service_maxmind_label: Offline databases (MaxMind / DB-IP)
       service_maxmind_description: Look up addresses in local MaxMind-format (.mmdb) databases instead of calling a remote API. Works with MaxMind's GeoLite2/GeoIP2 and DB-IP's Lite editions. Lookups are instant, unlimited and never leave your server, but you must install and update the database files yourself. See <b>https://github.com/FriendsOfFlarum/geoip</b> for examples.
 
