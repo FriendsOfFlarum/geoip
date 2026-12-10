@@ -30,6 +30,7 @@ GeoIP supports multiple lookup services, each with different features, rate limi
 | IPInfo Lite | `ipinfo-lite` | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ |
 | IP Location | `iplocation` | — | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
 | InternetData | `internetdata` | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ✅ | ❌ | ❌ |
+| IP2Location.io | `ip2locationio` | optional | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
 
 ⚠️ Postal codes are available from MaxMind's City databases but **not** from DB-IP's Lite editions. InternetData returns city, region, postal code, coordinates and the organization only with a paid API key.
 
@@ -141,6 +142,17 @@ If you cannot write to `/usr/share/GeoIP` — shared hosting, or a container run
 - Showing the country it returns on your forum, flags on posts to guests included, is fine on any plan: that's the forum using the answer, not redistributing it.
 - [Terms](https://internetdata.io/terms) and [privacy](https://internetdata.io/privacy).
 
+#### IP2Location.io (`ip2locationio`)
+
+- **Service**: [https://www.ip2location.io](https://www.ip2location.io)
+- **Requirements**: no key is needed. Without a key, lookups are limited to 1,000 a day. A free key from [https://www.ip2location.io](https://www.ip2location.io) raises that to 50,000 a month.
+- **Attribution**: without a key, or with a Free plan key, the [pricing FAQ](https://www.ip2location.io/pricing) asks for a visible and prominent statement on your forum, for example in the footer or on an About page: "*Your forum name* uses IP2Location.io IP geolocation web service." Paid plans need no attribution. The information modal also shows this line under every lookup that came from IP2Location.io, but only to those who can open it, so it doesn't replace the statement.
+- **Retention**: the [terms](https://www.ip2location.io/terms-of-service) (section 4) allow results to be kept for 30 days. `php flarum fof:geoip:prune` deletes saved IP2Location.io lookups older than that, also after switching to another service, and each address is looked up again with the service then in use when it's next needed. The command is scheduled daily, so [Flarum's scheduler](https://docs.flarum.org/2.x/console#schedule) needs to be running.
+- Every plan returns the country, region, city, postal code, coordinates, ASN and network name. The Plus and Security plans also return the ISP, which is stored in place of the network name.
+- A used quota is refused with a `429` until it resets: at 00:00 UTC without a key, and at the start of the next billing cycle with a Free plan key. GeoIP stops asking until the next UTC day, so a used Free plan quota costs at most one failing request a day. Insufficient credits (`402`) pauses lookups like a rejected key.
+- The key is sent as a query parameter, as the API requires, and is redacted from logs and from the admin tester.
+- Private and reserved addresses are recognized locally, so they never use the allowance.
+
 ### Configuring in code
 
 Everything configurable in the admin panel can instead be pinned in your `extend.php`. This suits Docker images and managed deployments, where the correct provider is a property of the environment rather than something an administrator should have to set — or be able to break. Pinned values take precedence over stored settings and survive a settings reset.
@@ -217,6 +229,14 @@ You may also force a refresh of IP data using the currently selected provider.
 
 ```sh
 php flarum fof:geoip:lookup --force
+```
+
+#### `prune`
+
+Deletes saved lookups older than their service allows them to be kept. Only IP2Location.io sets a limit (30 days), so rows from other services are left as they are. It runs daily through Flarum's scheduler, and can be run by hand:
+
+```sh
+php flarum fof:geoip:prune
 ```
 
 ### Queue offloading
