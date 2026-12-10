@@ -34,7 +34,7 @@ fof-geoip:
       service_internetdata_access_key_help: A free key from app.internetdata.io looks up country and network data. A paid key adds the organization, city, region, postal code and coordinates.
 
       service_ip2locationio_label: IP2Location.io
-      service_ip2locationio_description: Use <b>https://www.ip2location.io</b> to retrieve country, region, city, postal code, coordinates and network data over HTTPS. Works without a key for up to 1,000 lookups a day, and a free key raises that to 50,000 lookups a month.
+      service_ip2locationio_description: Use <b>https://www.ip2location.io</b> to retrieve country, region, city, postal code, coordinates and network data over HTTPS. Works without a key for up to 1,000 lookups a day, and a free key raises that to 50,000 lookups a month. Without a key or on the Free plan, your forum must show "[your forum name] uses IP2Location.io IP geolocation web service." where visitors can see it, such as the footer. Saved results are deleted after 30 days, as the terms require, by the daily fof:geoip:prune command, which needs Flarum's scheduler to be running.
       service_ip2locationio_access_key_help: Optional. Without a key, lookups are limited to 1,000 a day. A free key from ip2location.io allows 50,000 a month with the same fields.
 
       service_maxmind_label: Offline databases (MaxMind / DB-IP)
@@ -123,6 +123,8 @@ fof-geoip:
       not_enough_data: "Not enough data to draw a map"
       # DB-IP's databases are CC BY 4.0 and require visible attribution.
       dbip_attribution: "IP Geolocation by <a>DB-IP</a>"
+      # IP2Location.io asks for this statement for keyless and Free plan use.
+      ip2locationio_attribution: "{forum} uses <a>IP2Location.io</a> IP geolocation web service."
     custom_flag:
       none: "No custom flag"
       placeholder: "Search for a country…"
