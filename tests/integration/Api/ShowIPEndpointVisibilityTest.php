@@ -18,15 +18,8 @@ use Flarum\Testing\integration\TestCase;
 /**
  * Field-level visibility on the `/api/ip_info/{ip}` show endpoint.
  *
- * The frontend routes every IPAddress lookup through this endpoint, so it is
- * the path that must not leak gated fields. `AttachRelation` applies these
- * rules to `ip_info` embedded in a post payload, picking `BasicIPInfoSerializer`
- * or `IPInfoSerializer` per the actor's permissions; this endpoint has to make
- * the same choice, but with no post in scope.
- *
- * `viewIps` is post-scoped in 1.x (`PostPolicy::can()` delegates it to
- * `viewIpsPosts` on the discussion), so with no post to check against, the
- * global `discussion.viewIpsPosts` permission is the equivalent test.
+ * Unlike `ip_info` embedded in a post payload, which `AttachRelation` gates,
+ * there is no post in scope here and the actor supplies the address.
  *
  * The IP is seeded into the database so these tests never call out to a live
  * geolocation provider.
@@ -61,6 +54,13 @@ class ShowIPEndpointVisibilityTest extends TestCase
                     'is_email_confirmed' => 1,
                 ],
                 [
+                    'id'                 => 4,
+                    'username'           => 'tagviewips',
+                    'password'           => '$2y$10$LO59tiT7uggl6Oe23o/O6.utnF6ipngYjvMvaxo1TciKqBttDNKim',
+                    'email'              => 'tagviewips@machine.local',
+                    'is_email_confirmed' => 1,
+                ],
+                [
                     'id'                 => 5,
                     'username'           => 'moderator',
                     'password'           => '$2y$10$LO59tiT7uggl6Oe23o/O6.utnF6ipngYjvMvaxo1TciKqBttDNKim',
@@ -70,13 +70,16 @@ class ShowIPEndpointVisibilityTest extends TestCase
             ],
             'groups' => [
                 ['id' => 10, 'name_singular' => 'Country Viewer', 'name_plural' => 'Country Viewers', 'color' => null, 'icon' => null],
+                ['id' => 11, 'name_singular' => 'Tag IP Viewer', 'name_plural' => 'Tag IP Viewers', 'color' => null, 'icon' => null],
             ],
             'group_permission' => [
                 ['group_id' => 10, 'permission' => 'fof-geoip.canSeeCountry'],
+                ['group_id' => 11, 'permission' => 'tag1.discussion.viewIpsPosts'],
                 ['group_id' => 4, 'permission' => 'discussion.viewIpsPosts'],
             ],
             'group_user' => [
                 ['user_id' => 3, 'group_id' => 10],
+                ['user_id' => 4, 'group_id' => 11],
                 ['user_id' => 5, 'group_id' => 4],
             ],
             'ip_info' => [
@@ -97,6 +100,15 @@ class ShowIPEndpointVisibilityTest extends TestCase
                     'created_at'    => Carbon::now()->toDateTimeString(),
                     'updated_at'    => Carbon::now()->toDateTimeString(),
                 ],
+            ],
+        ]);
+    }
+
+    private function addSession(int $userId): void
+    {
+        $this->prepareDatabase([
+            'access_tokens' => [
+                ['token' => "session-$userId", 'user_id' => $userId, 'type' => 'session', 'last_ip_address' => self::IP, 'created_at' => Carbon::now()->toDateTimeString(), 'last_activity_at' => Carbon::now()->toDateTimeString()],
             ],
         ]);
     }
@@ -126,12 +138,10 @@ class ShowIPEndpointVisibilityTest extends TestCase
     /**
      * @test
      */
-    public function user_without_can_see_country_gets_no_sensitive_fields()
+    public function user_without_permissions_is_refused()
     {
         [$status, $body] = $this->showIpInfo(2);
 
-        // A plain authenticated user has neither discussion.viewIpsPosts nor
-        // fof-geoip.canSeeCountry, so the endpoint rejects them outright.
         // The forum's opt-in country flag does not depend on this endpoint: it
         // reads the `ip_info` relation embedded in the post payload, which
         // AttachRelation gates separately, so refusing here costs it nothing.
@@ -142,20 +152,52 @@ class ShowIPEndpointVisibilityTest extends TestCase
     /**
      * @test
      */
-    public function can_see_country_actor_gets_country_code_but_no_sensitive_fields()
+    public function can_see_country_actor_cannot_test_addresses()
     {
+        [$status, $body] = $this->showIpInfo(3);
+
+        $this->assertEquals(403, $status);
+        $this->assertArrayNotHasKey('data', $body ?? []);
+    }
+
+    /**
+     * @test
+     */
+    public function actor_who_views_ips_in_one_tag_cannot_test_addresses()
+    {
+        [$status, $body] = $this->showIpInfo(4);
+
+        $this->assertEquals(403, $status);
+        $this->assertArrayNotHasKey('data', $body ?? []);
+    }
+
+    /**
+     * @test
+     */
+    public function can_see_country_actor_gets_the_country_of_their_own_session()
+    {
+        $this->addSession(3);
+
         [$status, $body] = $this->showIpInfo(3);
 
         $this->assertEquals(200, $status);
         $this->assertEquals('DE', $body['data']['attributes']['countryCode']);
 
         foreach (self::SENSITIVE_FIELDS as $field) {
-            $this->assertArrayNotHasKey(
-                $field,
-                $body['data']['attributes'],
-                "Field `$field` leaked to a canSeeCountry actor"
-            );
+            $this->assertArrayNotHasKey($field, $body['data']['attributes'], "Field `$field` leaked to a canSeeCountry actor");
         }
+    }
+
+    /**
+     * @test
+     */
+    public function can_see_country_actor_is_refused_the_address_of_someone_elses_session()
+    {
+        $this->addSession(2);
+
+        [$status] = $this->showIpInfo(3);
+
+        $this->assertEquals(403, $status);
     }
 
     /**
@@ -179,13 +221,10 @@ class ShowIPEndpointVisibilityTest extends TestCase
      */
     public function id_is_hashed_so_the_address_is_not_exposed_through_it()
     {
-        // The frontend cannot key its lookup cache on this id without hashing,
-        // which is why the cache in extendIpAddress is keyed by address
-        // instead. Guard the hashing so that reasoning stays valid.
-        [$status, $body] = $this->showIpInfo(3);
+        [$status, $body] = $this->showIpInfo(5);
 
         $this->assertEquals(200, $status);
-        $this->assertEquals(hash('sha256', self::IP), $body['data']['id']);
+        $this->assertNotEquals(hash('sha256', self::IP), $body['data']['id']);
         $this->assertStringNotContainsString(self::IP, $body['data']['id']);
     }
 }

@@ -7,6 +7,7 @@ import Tooltip from 'flarum/common/components/Tooltip';
 import Button from 'flarum/common/components/Button';
 import { handleCopyIP } from '../helpers/ClipboardHelper';
 import MapModal from '../components/MapModal';
+import type RequestError from 'flarum/common/utils/RequestError';
 import type Mithril from 'mithril';
 
 /**
@@ -14,11 +15,10 @@ import type Mithril from 'mithril';
  * (once resolved) the record itself.
  *
  * We cannot look these up in `app.store` by address: records are keyed there
- * by their resource id, which the backend returns as a SHA-256 hash of the
- * address, and the plaintext `ip` attribute is only serialized for actors with
- * the `discussion.viewIpsPosts` permission. So `getBy('ip_info', 'ip', …)`
- * never matches for anyone else, and hashing the address here to use
- * `getById` would mean an async digest inside a synchronous lifecycle hook.
+ * by their resource id, a keyed hash of the address the frontend cannot
+ * compute, and the plaintext `ip` attribute is only serialized for actors with
+ * permission to view IP addresses. So `getBy('ip_info', 'ip', …)`
+ * never matches for anyone else.
  *
  * Entries are kept after resolution rather than dropped, so a repeatedly
  * re-mounted IPAddress (the audit log's "Load more", the post stream) resolves
@@ -28,7 +28,7 @@ import type Mithril from 'mithril';
 const ipInfoLookups = new Map<string, { promise: Promise<IPInfo | null>; record?: IPInfo | null }>();
 
 /**
- * Failed lookups are cached too, so a 403/404/429 is not retried on every
+ * Failed lookups are cached too, so a 404/429 is not retried on every
  * redraw. Cleared on a timer so a transient failure is eventually retryable.
  */
 const FAILED_LOOKUP_TTL = 60 * 1000;
@@ -36,14 +36,8 @@ const FAILED_LOOKUP_TTL = 60 * 1000;
 /**
  * Find a record the page already loaded, without issuing a request.
  *
- * Records arrive in the `included` section of the posts response and are keyed
- * in the store by their resource id, which the backend returns as a SHA-256
- * hash of the address. Hashing here to look one up would need an async digest,
- * so the match is made on the `ip` attribute instead.
- *
- * That attribute is only serialized for actors holding
- * `discussion.viewIpsPosts`. For everyone else this simply finds nothing and
- * the usual lazy lookup takes over.
+ * Only finds records carrying the `ip` attribute, which is serialized for
+ * actors who can view IP addresses.
  */
 function findInStore(ip: string): IPInfo | undefined {
   if (!ip) return undefined;
@@ -164,12 +158,27 @@ export default function extendIpAddress() {
     if (!lookup) {
       const entry: { promise: Promise<IPInfo | null>; record?: IPInfo | null } = {
         promise: app.store
-          .find<IPInfo>('ip_info', encodeURIComponent(ip))
+          .find<IPInfo>(
+            'ip_info',
+            encodeURIComponent(ip),
+            {},
+            {
+              // A refusal is a settled answer rather than an error to alert about.
+              errorHandler: (error: RequestError) => {
+                if (error.status !== 403) app['requestErrorDefaultHandler'](error, app.forum.attribute<boolean>('debug'), []);
+              },
+            }
+          )
           .then((record) => {
             entry.record = record;
             return record;
           })
           .catch((error) => {
+            if (error?.status === 403) {
+              entry.record = null;
+              return null;
+            }
+
             console.error('Failed to load IP info:', error);
 
             // Drop the entry after a delay so a transient failure (a 429 from

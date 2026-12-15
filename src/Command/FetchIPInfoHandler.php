@@ -29,6 +29,12 @@ class FetchIPInfoHandler
     {
         if (!$this->repository->isValidIP($command->ip)) {
             $this->log->info('Invalid IP address: '.$command->ip);
+
+            // Services build their request URL from the address.
+            $ipInfo = new IPInfo();
+            $ipInfo->address = $command->ip;
+
+            return $ipInfo;
         }
 
         $ipInfo = IPInfo::query()->firstOrNew(['address' => $command->ip]);

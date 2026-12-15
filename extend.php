@@ -18,10 +18,14 @@ use Flarum\Api\Serializer\PostSerializer;
 use Flarum\Extend;
 use Flarum\Frontend\Document;
 use Flarum\Post\Post;
+use Flarum\Settings\Event\Deserializing;
 use Flarum\Settings\Event\Saving;
 use FoF\GeoIP\Api\GeoIP;
 
 return [
+    (new Extend\ServiceProvider())
+        ->register(Provider\IPInfoIdKeyProvider::class),
+
     (new Extend\Frontend('forum'))
         ->js(__DIR__.'/js/dist/forum.js')
         ->css(__DIR__.'/resources/less/forum.less'),
@@ -40,6 +44,7 @@ return [
 
     (new Extend\Event())
         ->listen(Saving::class, Listeners\RemoveErrorsOnSettingsUpdate::class)
+        ->listen(Deserializing::class, Listeners\RemoveIdKeyFromAdminPayload::class)
         ->subscribe(Listeners\RetrieveIP::class),
 
     (new Extend\ApiSerializer(PostSerializer::class))

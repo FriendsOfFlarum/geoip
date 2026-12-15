@@ -12,12 +12,18 @@
 namespace FoF\GeoIP\Api\Serializer;
 
 use Flarum\Api\Serializer\AbstractSerializer;
+use FoF\GeoIP\Api\IPInfoIdKey;
 use FoF\GeoIP\Model\IPInfo;
 use InvalidArgumentException;
 
 class BasicIPInfoSerializer extends AbstractSerializer
 {
     protected $type = 'ip_info';
+
+    public function __construct(
+        protected IPInfoIdKey $idKey
+    ) {
+    }
 
     /**
      * @param IPInfo $ip
@@ -44,6 +50,6 @@ class BasicIPInfoSerializer extends AbstractSerializer
      */
     public function getId($model)
     {
-        return hash('sha256', (string) $model->address);
+        return hash_hmac('sha256', (string) $model->address, $this->idKey->get());
     }
 }
