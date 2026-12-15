@@ -77,8 +77,6 @@ class IpInfoIdTest extends TestCase
     {
         $id = $this->idShownToGuest();
 
-        // Every IPv4 address can be hashed offline, so an unkeyed digest of
-        // the address is as good as the address itself.
         $this->assertNotSame(hash('sha256', self::IP), $id);
         $this->assertStringNotContainsString(self::IP, $id);
         $this->assertSame($id, $this->idShownToGuest(), 'The id must be stable for the store to key records by it');

@@ -43,15 +43,21 @@ class GeoIPRepository
     /**
      * @param Post $post
      *
-     * @return IPInfo|void
+     * @return IPInfo|null
      */
     public function retrieveForPost(Post $post)
     {
         $ip = $post->ip_address;
+
+        // Never stored, so it would be queued again on every view.
+        if (!$this->isValidIP($ip)) {
+            return null;
+        }
+
         $info = $this->get($ip);
 
         // Return the info or null. If we're already retrieving this IP, we don't want to queue it again
-        if ($info || !$ip || RetrieveIP::isQueued($ip)) {
+        if ($info || RetrieveIP::isQueued($ip)) {
             return $info;
         }
 

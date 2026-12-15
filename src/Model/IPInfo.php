@@ -37,6 +37,10 @@ class IPInfo extends AbstractModel
 
     protected $primaryKey = 'address';
 
+    public $incrementing = false;
+
+    protected $keyType = 'string';
+
     protected $fillable = [
         'country_code', 'zip_code', 'latitude', 'longitude',
         'isp', 'organization', 'as', 'mobile',

@@ -12,13 +12,18 @@
 namespace FoF\GeoIP\Api\Controller;
 
 use Flarum\Api\Controller\AbstractShowController;
+use Flarum\Http\AccessToken;
+use Flarum\Http\Exception\RouteNotFoundException;
 use Flarum\Http\RequestUtil;
 use Flarum\Settings\SettingsRepositoryInterface;
+use Flarum\User\Exception\PermissionDeniedException;
+use Flarum\User\User;
 use FoF\GeoIP\Api\GeoIP;
 use FoF\GeoIP\Api\Serializer\BasicIPInfoSerializer;
 use FoF\GeoIP\Api\Serializer\IPInfoSerializer;
 use FoF\GeoIP\Command\FetchIPInfo;
 use FoF\GeoIP\Model\IPInfo;
+use FoF\GeoIP\Repositories\GeoIPRepository;
 use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Support\Arr;
 use Psr\Http\Message\ServerRequestInterface;
@@ -31,7 +36,8 @@ class ShowIpInfoController extends AbstractShowController
     public function __construct(
         protected GeoIP $geoIP,
         protected Dispatcher $bus,
-        protected SettingsRepositoryInterface $settings
+        protected SettingsRepositoryInterface $settings,
+        protected GeoIPRepository $repository
     ) {
     }
 
@@ -48,19 +54,28 @@ class ShowIpInfoController extends AbstractShowController
         $actor = RequestUtil::getActor($request);
         $actor->assertRegistered();
 
-        // Mirror the gating `AttachRelation` applies to `ip_info` embedded in a
-        // post payload. There is no post in scope here, so the post-scoped
-        // `viewIps` ability cannot be used: `PostPolicy::can()` delegates it to
-        // `viewIpsPosts` on the post's discussion, which resolves to the global
-        // `discussion.viewIpsPosts` permission — so check that directly.
-        if ($actor->hasPermission('discussion.viewIpsPosts')) {
-            $this->serializer = IPInfoSerializer::class;
-        } else {
-            $actor->assertCan('fof-geoip.canSeeCountry');
-        }
-
         $ip = urldecode(Arr::get($request->getQueryParams(), 'ip'));
 
+        // The id returned is the one on posts, so answering for a guessed address
+        // would confirm whose it is to an actor who may not view IP addresses.
+        if ($actor->hasPermission('discussion.viewIpsPosts')) {
+            $this->serializer = IPInfoSerializer::class;
+        } elseif (!$actor->can('fof-geoip.canSeeCountry') || !$this->isShownOnSession($actor, $ip)) {
+            throw new PermissionDeniedException();
+        }
+
+        if (!$this->repository->isValidIP($ip)) {
+            throw new RouteNotFoundException();
+        }
+
         return $this->bus->dispatch(new FetchIPInfo($ip, $actor));
+    }
+
+    private function isShownOnSession(User $actor, string $ip): bool
+    {
+        return AccessToken::query()
+            ->whereVisibleTo($actor)
+            ->where('last_ip_address', $ip)
+            ->exists();
     }
 }
