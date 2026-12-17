@@ -14,9 +14,6 @@ module.exports = (env, argv) => {
         new FileManagerPlugin({
           runTasksInSeries: true,
           events: {
-            onStart: {
-              delete: [{ source: '../assets/*', options: { force: true } }],
-            },
             onEnd: {
               copy: [{ source: 'node_modules/leaflet/dist/images/*', destination: '../assets/' }],
             },

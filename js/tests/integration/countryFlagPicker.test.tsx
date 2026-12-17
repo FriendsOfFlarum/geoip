@@ -22,7 +22,7 @@ async function boot() {
 
   bootstrapForum({
     resources: [
-      { type: 'forums', id: '1', attributes: { 'fof-geoip.allowCustomFlag': true } },
+      { type: 'forums', id: '1', attributes: { 'fof-geoip.allowCustomFlag': true, assetsBaseUrl: 'https://assets.example.test/forum' } },
       { type: 'users', id: '1', attributes: { id: 1, username: 'admin', displayName: 'Admin' } },
     ],
   });
@@ -80,7 +80,7 @@ describe('CountryFlagPicker', () => {
     const flag = control.querySelector('img.CountryFlagPicker-flag');
     const input = control.querySelector('input.FormControl');
 
-    expect(flag).not.toBeNull();
+    expect(flag?.getAttribute('src')).toBe('https://assets.example.test/forum/extensions/fof-geoip/flags/GB.png');
     expect(input).not.toBeNull();
     // The flag lives inside the fixed-width slot; the slot and the input are
     // the control's direct children.
@@ -120,6 +120,12 @@ describe('CountryFlagPicker', () => {
     // Slot still rendered, just empty.
     expect(slot).not.toBeNull();
     expect(slot!.querySelector('img')).toBeNull();
+  });
+
+  it('does not request an image for an unsupported flag', async () => {
+    const root = await mountPicker({ value: 'ZZ' });
+
+    expect(root.querySelector('img.CountryFlagPicker-flag')).toBeNull();
   });
 
   it('renders no flag when no country is selected', async () => {

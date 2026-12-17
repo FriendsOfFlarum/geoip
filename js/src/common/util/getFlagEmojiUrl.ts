@@ -1,22 +1,9 @@
-import { countryCodeEmoji } from 'country-code-emoji';
-
-/**
- * Convert emoji to hex codepoints for Twemoji CDN filename
- * Example: '🇺🇸' -> '1f1fa-1f1f8'
- */
-function emojiToCodepoint(emoji: string): string {
-  return Array.from(emoji)
-    .map((char) => char.codePointAt(0)?.toString(16))
-    .filter(Boolean)
-    .join('-');
-}
+import app from 'flarum/common/app';
+import flagCodes from './bundledFlagCodes';
 
 export default function getFlagEmojiUrl(countryCode: string): string | null {
-  if (!countryCode) return null;
+  const code = countryCode?.toUpperCase();
+  if (!flagCodes.has(code)) return null;
 
-  const flagEmoji = countryCodeEmoji(countryCode);
-  if (!flagEmoji) return null;
-
-  const basename = emojiToCodepoint(flagEmoji);
-  return `https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/72x72/${basename}.png`;
+  return `${app.forum.attribute('assetsBaseUrl')}/extensions/fof-geoip/flags/${code}.png`;
 }

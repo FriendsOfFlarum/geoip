@@ -156,6 +156,27 @@ export default [
       80
     )
 
+    .setting(
+      () => ({
+        setting: 'fof-geoip.tileUrl',
+        type: 'text',
+        refreshAfterSaving: true,
+        label: app.translator.trans('fof-geoip.admin.settings.tile_url_label'),
+        help: app.translator.trans('fof-geoip.admin.settings.tile_url_help', { example: '/tiles/{z}/{x}/{y}.png' }),
+      }),
+      79
+    )
+    .setting(
+      () => ({
+        setting: 'fof-geoip.tileAttribution',
+        type: 'text',
+        refreshAfterSaving: true,
+        label: app.translator.trans('fof-geoip.admin.settings.tile_attribution_label'),
+        help: app.translator.trans('fof-geoip.admin.settings.tile_attribution_help'),
+      }),
+      78
+    )
+
     // IP lookup service selector; the per-service description renders its URL as an external link.
     .customSetting(function (this: AdminPage) {
       const forced = app.data['fof-geoip.forcedService'] as string | null;
