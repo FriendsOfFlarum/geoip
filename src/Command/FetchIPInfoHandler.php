@@ -100,6 +100,13 @@ class FetchIPInfoHandler
                     ['address' => $command->ip],
                     $data
                 );
+
+                // A refresh that found nothing changed saves nothing, so the
+                // row is touched to record when it was last looked up, which
+                // is what the retention of saved lookups counts from.
+                if (!$ipInfo->wasRecentlyCreated && !$ipInfo->wasChanged()) {
+                    $ipInfo->touch();
+                }
             }
         }
 

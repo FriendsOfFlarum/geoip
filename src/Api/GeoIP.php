@@ -29,14 +29,15 @@ class GeoIP
      * @var array<string, class-string>
      */
     public static array $services = [
-        'ipapi'        => Services\IPApi::class,
-        'ipapi-pro'    => Services\IPApiPro::class,
-        'ipinfo-lite'  => Services\IPInfoLite::class,
-        'ipdata'       => Services\IPData::class,
-        'iplocation'   => Services\IPLocation::class,
-        'ipsevenex'    => Services\IPSevenEx::class,
-        'internetdata' => Services\InternetData::class,
-        'maxmind'      => Services\MaxMindDb::class,
+        'ipapi'         => Services\IPApi::class,
+        'ipapi-pro'     => Services\IPApiPro::class,
+        'ipinfo-lite'   => Services\IPInfoLite::class,
+        'ipdata'        => Services\IPData::class,
+        'iplocation'    => Services\IPLocation::class,
+        'ipsevenex'     => Services\IPSevenEx::class,
+        'internetdata'  => Services\InternetData::class,
+        'ip2locationio' => Services\IP2LocationIO::class,
+        'maxmind'       => Services\MaxMindDb::class,
     ];
 
     /**

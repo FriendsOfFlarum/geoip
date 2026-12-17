@@ -9,6 +9,7 @@ import ItemList from 'flarum/common/utils/ItemList';
 import LabelValue from 'flarum/common/components/LabelValue';
 import getCountryName from '../util/getCountryName';
 import isDbIpProvider from '../util/isDbIpProvider';
+import isIP2LocationIOProvider from '../util/isIP2LocationIOProvider';
 
 interface MapModalAttrs extends IInternalModalAttrs {
   ipInfo?: IPInfo;
@@ -69,6 +70,19 @@ export default class MapModal extends Modal<MapModalAttrs> {
           <p className="IPDetails-attribution">
             {app.translator.trans('fof-geoip.lib.map_modal.dbip_attribution', {
               a: <a href="https://db-ip.com" target="_blank" rel="noopener noreferrer" />,
+            })}
+          </p>
+        )}
+
+        {/*
+          IP2Location.io asks for this statement when it is used without a
+          key or on its Free plan. Keyed off the record, like DB-IP above.
+        */}
+        {isIP2LocationIOProvider(ipInfo.dataProvider?.()) && (
+          <p className="IPDetails-attribution">
+            {app.translator.trans('fof-geoip.lib.map_modal.ip2locationio_attribution', {
+              forum: app.forum.attribute<string>('title'),
+              a: <a href="https://www.ip2location.io" target="_blank" rel="noopener noreferrer" />,
             })}
           </p>
         )}

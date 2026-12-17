@@ -22,6 +22,7 @@ use Flarum\Settings\Event\Deserializing;
 use Flarum\Settings\Event\Saving;
 use Flarum\Settings\SettingsRepositoryInterface;
 use FoF\GeoIP\Api\GeoIP;
+use Illuminate\Console\Scheduling\Event;
 
 return [
     (new Extend\ServiceProvider())
@@ -199,7 +200,13 @@ return [
         ->serializeToForum('fof-geoip.allowCustomFlag', 'fof-geoip.allowCustomFlag', 'boolval'),
 
     (new Extend\Console())
-        ->command(Console\LookupUnknownIPsCommand::class),
+        ->command(Console\LookupUnknownIPsCommand::class)
+        ->command(Console\PruneExpiredIPInfoCommand::class)
+        // Rows from a service whose terms limit retention, such as
+        // IP2Location.io's 30 days, are deleted once they are older than that.
+        ->schedule(Console\PruneExpiredIPInfoCommand::class, function (Event $event): void {
+            $event->daily();
+        }),
 
     (new Extend\User())
         ->registerPreference('showIPCountry', 'boolval', false)

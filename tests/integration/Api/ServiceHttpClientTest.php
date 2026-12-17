@@ -52,10 +52,11 @@ class ServiceHttpClientTest extends TestCase
     public static function keyedServices(): array
     {
         return [
-            'ipapi-pro'   => [Services\IPApiPro::class, 'ipapi-pro'],
-            'ipdata'      => [Services\IPData::class, 'ipdata'],
-            'ipinfo-lite' => [Services\IPInfoLite::class, 'ipinfo-lite'],
-            'ipsevenex'   => [Services\IPSevenEx::class, 'ipsevenex'],
+            'ipapi-pro'     => [Services\IPApiPro::class, 'ipapi-pro'],
+            'ipdata'        => [Services\IPData::class, 'ipdata'],
+            'ipinfo-lite'   => [Services\IPInfoLite::class, 'ipinfo-lite'],
+            'ipsevenex'     => [Services\IPSevenEx::class, 'ipsevenex'],
+            'ip2locationio' => [Services\IP2LocationIO::class, 'ip2locationio'],
         ];
     }
 

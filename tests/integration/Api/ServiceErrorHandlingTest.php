@@ -73,19 +73,21 @@ class ServiceErrorHandlingTest extends TestCase
     public static function rejectedRequests(): array
     {
         return [
-            'ipinfo-lite 403'  => [Services\IPInfoLite::class, 'ipinfo-lite', 403, '{"status":403,"error":{"title":"Unknown token","message":"Please ensure you\'ve entered your token correctly."}}', 'entered your token correctly'],
-            'ipapi-pro 403'    => [Services\IPApiPro::class, 'ipapi-pro', 403, '{"status":"fail","message":"invalid/expired key"}', 'invalid/expired key'],
-            'ipdata 401'       => [Services\IPData::class, 'ipdata', 401, '{"message": "You have not provided a valid API Key."}', 'not provided a valid API Key'],
-            'ipdata 403'       => [Services\IPData::class, 'ipdata', 403, '{"message": "You have exceeded your quota."}', 'exceeded your quota'],
-            'ipsevenex 401'    => [Services\IPSevenEx::class, 'ipsevenex', 401, '{"data":"Invalid API key"}', 'Invalid API key'],
-            'ipapi 429'        => [Services\IPApi::class, 'ipapi', 429, '', '429'],
-            'ipapi 302'        => [Services\IPApi::class, 'ipapi', 302, '{"note":"moved"}', 'moved'],
-            'ipdata nested'    => [Services\IPData::class, 'ipdata', 403, '{"message":{"detail":"Quota exceeded"}}', 'Quota exceeded'],
-            'iplocation 200'   => [Services\IPLocation::class, 'iplocation', 200, '{"ip":"x","response_code":"400","response_message":"Error: Invalid IP Address"}', 'Invalid IP Address'],
-            'ipinfo-lite 502'  => [Services\IPInfoLite::class, 'ipinfo-lite', 502, '<html>Bad Gateway</html>', '502'],
-            'internetdata 429' => [Services\InternetData::class, 'internetdata', 429, '{"error":"quota exceeded"}', 'The quota is used up'],
-            'internetdata 400' => [Services\InternetData::class, 'internetdata', 400, '{"error":"not a valid IP address, AS number or domain"}', 'not a valid IP address'],
-            'internetdata 200' => [Services\InternetData::class, 'internetdata', 200, '{"error":"temporarily unavailable"}', 'temporarily unavailable'],
+            'ipinfo-lite 403'   => [Services\IPInfoLite::class, 'ipinfo-lite', 403, '{"status":403,"error":{"title":"Unknown token","message":"Please ensure you\'ve entered your token correctly."}}', 'entered your token correctly'],
+            'ipapi-pro 403'     => [Services\IPApiPro::class, 'ipapi-pro', 403, '{"status":"fail","message":"invalid/expired key"}', 'invalid/expired key'],
+            'ipdata 401'        => [Services\IPData::class, 'ipdata', 401, '{"message": "You have not provided a valid API Key."}', 'not provided a valid API Key'],
+            'ipdata 403'        => [Services\IPData::class, 'ipdata', 403, '{"message": "You have exceeded your quota."}', 'exceeded your quota'],
+            'ipsevenex 401'     => [Services\IPSevenEx::class, 'ipsevenex', 401, '{"data":"Invalid API key"}', 'Invalid API key'],
+            'ipapi 429'         => [Services\IPApi::class, 'ipapi', 429, '', '429'],
+            'ipapi 302'         => [Services\IPApi::class, 'ipapi', 302, '{"note":"moved"}', 'moved'],
+            'ipdata nested'     => [Services\IPData::class, 'ipdata', 403, '{"message":{"detail":"Quota exceeded"}}', 'Quota exceeded'],
+            'iplocation 200'    => [Services\IPLocation::class, 'iplocation', 200, '{"ip":"x","response_code":"400","response_message":"Error: Invalid IP Address"}', 'Invalid IP Address'],
+            'ipinfo-lite 502'   => [Services\IPInfoLite::class, 'ipinfo-lite', 502, '<html>Bad Gateway</html>', '502'],
+            'internetdata 429'  => [Services\InternetData::class, 'internetdata', 429, '{"error":"quota exceeded"}', 'The quota is used up'],
+            'internetdata 400'  => [Services\InternetData::class, 'internetdata', 400, '{"error":"not a valid IP address, AS number or domain"}', 'not a valid IP address'],
+            'internetdata 200'  => [Services\InternetData::class, 'internetdata', 200, '{"error":"temporarily unavailable"}', 'temporarily unavailable'],
+            'ip2locationio 401' => [Services\IP2LocationIO::class, 'ip2locationio', 401, '{"error":{"error_code":10000,"error_message":"Invalid API key."}}', 'Invalid API key.'],
+            'ip2locationio 400' => [Services\IP2LocationIO::class, 'ip2locationio', 400, '{"error":{"error_code":10001,"error_message":"Invalid IP address."}}', 'Invalid IP address.'],
         ];
     }
 
