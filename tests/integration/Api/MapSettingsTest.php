@@ -2,6 +2,7 @@
 
 /*
  * This file is part of fof/geoip.
+ *
  * Copyright (c) FriendsOfFlarum.
  *
  * For the full copyright and license information, please view the LICENSE
@@ -31,14 +32,14 @@ class MapSettingsTest extends TestCase
     public static function templates(): array
     {
         return [
-            'default' => ['', 204],
-            'same-origin path' => [' /tiles/{z}/{x}/{y}.png ', 204],
+            'default'                    => ['', 204],
+            'same-origin path'           => [' /tiles/{z}/{x}/{y}.png ', 204],
             'absolute with placeholders' => ['https://{s}.example.org/{z}/{x}/{-y}{r}.png', 204],
-            'missing coordinate' => ['/tiles/{z}/{x}.png', 422],
-            'unsupported placeholder' => ['/tiles/{z}/{x}/{y}/{region}.png', 422],
-            'fragment coordinates' => ['/tiles.png#{z}/{x}/{y}', 422],
-            'network path' => ['//example.org/{z}/{x}/{y}.png', 422],
-            'non-string' => [[], 422],
+            'missing coordinate'         => ['/tiles/{z}/{x}.png', 422],
+            'unsupported placeholder'    => ['/tiles/{z}/{x}/{y}/{region}.png', 422],
+            'fragment coordinates'       => ['/tiles.png#{z}/{x}/{y}', 422],
+            'network path'               => ['//example.org/{z}/{x}/{y}.png', 422],
+            'non-string'                 => [[], 422],
         ];
     }
 
@@ -48,7 +49,7 @@ class MapSettingsTest extends TestCase
     {
         $response = $this->send($this->request('POST', '/api/settings', [
             'authenticatedAs' => 1,
-            'json' => ['fof-geoip.tileUrl' => $template],
+            'json'            => ['fof-geoip.tileUrl' => $template],
         ]));
 
         $this->assertSame($status, $response->getStatusCode(), (string) $response->getBody());
@@ -97,7 +98,7 @@ class MapSettingsTest extends TestCase
     {
         $response = $this->send($this->request('POST', '/api/settings', [
             'authenticatedAs' => 1,
-            'json' => ['fof-geoip.tileAttribution' => ' Example Maps '],
+            'json'            => ['fof-geoip.tileAttribution' => ' Example Maps '],
         ]));
 
         $this->assertSame(204, $response->getStatusCode(), (string) $response->getBody());
