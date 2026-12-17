@@ -1,5 +1,29 @@
 @import "common.less";
 
+.AccessTokensList-item-info:has(.AccessTokensList-item-lastActivityAt .IPAddress--enhanced) {
+  min-width: 0;
+
+  .AccessTokensList-item-lastActivityAt .LabelValue:has(.IPAddress--enhanced) {
+    align-items: baseline;
+
+    .LabelValue-value {
+      min-width: 0;
+
+      > span:has(> .IPAddress--enhanced) {
+        display: inline-flex;
+        align-items: baseline;
+        max-width: 100%;
+        padding-inline-start: .25em;
+        gap: .25em;
+
+        > .IPAddress--enhanced {
+          min-width: 0;
+        }
+      }
+    }
+  }
+}
+
 .PostMeta {
   .PostMeta-ip, .Modal div label[for="ban-option-only"] {
       img {

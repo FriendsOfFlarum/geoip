@@ -3,15 +3,18 @@
 // component and MapModal render identically wherever they appear.
 
 .ip-container {
-  display: flex;
+  display: inline-flex;
+  max-width: 100%;
   align-items: center;
   white-space: nowrap;
-  overflow: hidden;
 
   > span {
       overflow: hidden;
       text-overflow: ellipsis;
-      max-width: 90%;
+  }
+
+  > .Button {
+      flex-shrink: 0;
   }
 
   img {
