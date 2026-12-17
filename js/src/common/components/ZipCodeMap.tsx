@@ -106,25 +106,21 @@ export default class ZipCodeMap extends Component<ZipCodeMapAttrs> {
 
     this.map = L.map(vnode.dom as HTMLElement).setView([centerLat, centerLon], zoomLevel);
 
-    // OSM requires a Referer header. Some browser/page Referrer-Policy configs
-    // strip it, causing 403 "Access blocked" on affected tiles. Extend TileLayer
-    // to set referrerpolicy="origin" on each img *before* src is assigned so the
-    // browser sends the origin as referer. Leaflet 1.9 has no native support.
-    const OsmTileLayer = L.TileLayer.extend({
-      createTile(this: any, coords: L.Coords, done: L.DoneCallback) {
-        const tile = document.createElement('img');
-        tile.referrerPolicy = 'origin';
-        tile.alt = '';
-        tile.setAttribute('role', 'presentation');
-        L.DomEvent.on(tile, 'load', this._tileOnLoad.bind(this, done, tile));
-        L.DomEvent.on(tile, 'error', this._tileOnError.bind(this, done, tile));
-        tile.src = this.getTileUrl(coords);
-        return tile;
-      },
-    }) as unknown as new (url: string, options?: L.TileLayerOptions) => L.TileLayer;
+    const customTileUrl = app.forum.attribute<string>('geoipTileUrl');
+    const tileUrl = customTileUrl || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+    const attribution = ['&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'];
+    const providerAttribution = app.forum.attribute<string>('geoipTileAttribution');
 
-    new OsmTileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    if (customTileUrl && providerAttribution) {
+      // Leaflet renders attribution as HTML.
+      const text = document.createElement('span');
+      text.textContent = providerAttribution;
+      attribution.push(text.innerHTML);
+    }
+
+    L.tileLayer(tileUrl, {
+      attribution: attribution.join(' | '),
+      referrerPolicy: 'origin',
     }).addTo(this.map);
 
     // Use textContent to prevent XSS from Nominatim's display_name

@@ -78,6 +78,7 @@ return [
     new Extend\Locales(__DIR__.'/resources/locale'),
 
     (new Extend\Event())
+        ->listen(Saving::class, Listeners\ValidateMapSettings::class)
         ->listen(Saving::class, Listeners\RemoveErrorsOnSettingsUpdate::class)
         ->listen(Deserializing::class, Listeners\RemoveIdKeyFromAdminPayload::class)
         ->subscribe(Listeners\RetrieveIP::class),
@@ -189,12 +190,20 @@ return [
             // frontend to decide whether to include ipInfo in post list requests.
             Schema\Boolean::make('fofGeoipCanSeeIpInfo')
                 ->get(fn (mixed $_, Context $context) => resolve(Access\CanSeeIPInfo::class)($context->getActor())),
+            Schema\Str::make('geoipTileUrl')
+                ->visible(fn (mixed $_, Context $context) => $context->getActor()->can('discussion.viewIpsPosts'))
+                ->get(fn () => resolve(SettingsRepositoryInterface::class)->get('fof-geoip.tileUrl')),
+            Schema\Str::make('geoipTileAttribution')
+                ->visible(fn (mixed $_, Context $context) => $context->getActor()->can('discussion.viewIpsPosts'))
+                ->get(fn () => resolve(SettingsRepositoryInterface::class)->get('fof-geoip.tileAttribution')),
         ]),
 
     (new Extend\Settings())
         ->default('fof-geoip.service', 'ipapi')
         ->default('fof-geoip.showFlag', true)
         ->default('fof-geoip.allowCustomFlag', false)
+        ->default('fof-geoip.tileUrl', '')
+        ->default('fof-geoip.tileAttribution', '')
         ->serializeToForum('fof-geoip.showFlag', 'fof-geoip.showFlag', 'boolval')
         ->serializeToForum('fof-geoip.allowCustomFlag', 'fof-geoip.allowCustomFlag', 'boolval'),
 

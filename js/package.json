@@ -4,7 +4,6 @@
   "private": true,
   "prettier": "@flarum/prettier-config",
   "dependencies": {
-    "country-code-emoji": "^2.3.0",
     "leaflet": "^1.9.4"
   },
   "devDependencies": {

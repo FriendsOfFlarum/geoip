@@ -189,6 +189,12 @@ Users have control over their location visibility:
 - **IP addresses**: Only visible to administrators and moderators
 - **Detailed location data**: Only accessible to administrators and moderators through the IP info modal
 
+### Flag images and map tiles
+
+Country flags are served from Flarum's asset storage, just like the map marker images. If the flags are missing after upgrading, run `php flarum assets:publish`. The bundled [Twemoji graphics](https://github.com/twitter/twemoji/tree/v14.0.2) are by Twitter, Inc. and other contributors, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+Maps use OpenStreetMap tiles by default. In GeoIP's admin settings, set **Map tile URL template** to a public raster tile server's HTTP(S) URL or a same-origin path such as `/tiles/{z}/{x}/{y}.png`. Enter the provider's credit in **Map tile attribution** as plain text. Tile URLs, including any provider key in them, are visible to users who can view IP details. Use a server on your forum's origin for an `img-src 'self'` policy, and serve Flarum's assets from the same origin too. Leaflet uses a blank `data:` image when it removes old tiles, which may log CSP violations during zoom or pan under that policy. The forum server still uses [Nominatim](https://operations.osmfoundation.org/policies/nominatim/) to look up map locations.
+
 ### Screenshots
 ##### Redesigned meta info (visible to admins/mods)
 ![image](https://user-images.githubusercontent.com/16573496/269216977-b8814964-dfe7-4af9-b519-628506fbc109.png)
@@ -279,6 +285,7 @@ This testing feature is invaluable for:
 1. Ensure "Show country flag for each post" is enabled in settings
 2. Users must opt-in via their preferences (unless admin permission overrides this)
 3. Check that the IP lookup returned valid country data
+4. Publish the bundled flag images with `php flarum assets:publish`
 
 **Queue not processing**
 - Ensure your queue worker is running: `php flarum queue:work`
@@ -317,6 +324,7 @@ composer require fof/geoip:"*"
 
 ```sh
 composer update fof/geoip
+php flarum assets:publish
 php flarum cache:clear
 ```
 
