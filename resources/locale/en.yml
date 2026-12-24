@@ -142,3 +142,4 @@ fof-default-user-preferences:
     settings:
       showIPCountry: Show the flag of the country the user posts from
       showIPCountry-help: This is based on their IP address at the time of posting. The country flag (if enabled) will be visible to all users. Admin users and moderators will see the IP address in the tooltip.
+      customFlagCountry: => fof-geoip.forum.user.settings.custom_flag_label
